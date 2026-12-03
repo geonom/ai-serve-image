@@ -202,14 +202,22 @@ def main(argv=None) -> int:
     if unknown or not names:
         print(f"bundles: {', '.join(BUNDLES)}", file=sys.stderr)
         return 2
+    # on a terminal one line updated in place; into a log (setup through ai-serve, a test report) a line per 10 %
+    # only -- \r doesn't overwrite there, a 423 MB model left 424 lines (Mac test 2026-12-03)
+    live = sys.stdout.isatty()
     for n in names:
-        total, done = size_mb(n), [0]
+        total, done, shown = size_mb(n), [0], [-1]
 
         def progress(k: int) -> None:
             done[0] += k
-            print(f"\r  {BUNDLES[n]['label']}: {done[0] >> 20} / {total} MB", end="", flush=True)
+            mb = done[0] >> 20
+            if live:
+                print(f"\r  {BUNDLES[n]['label']}: {mb} / {total} MB", end="", flush=True)
+            elif total and mb * 10 // total > shown[0]:
+                shown[0] = mb * 10 // total
+                print(f"  {BUNDLES[n]['label']}: {mb} / {total} MB", flush=True)
         download(n, COMFYUI_MODELS_ROOT, progress)
-        print(f"\r  {BUNDLES[n]['label']}: ok ({total} MB)          ")
+        print(f"{chr(13) if live else ''}  {BUNDLES[n]['label']}: ok ({total} MB)          ")
     return 0
 
 

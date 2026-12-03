@@ -41,7 +41,7 @@ elif [ "$(cd "$COMFYUI_DIR" && pwd -P)" = "$HERE/ComfyUI" ] && [ -d "$COMFYUI_DI
     if [ "$HAVE" != "$COMFYUI_TAG" ]; then
         echo "== ComfyUI $HAVE -> $COMFYUI_TAG"
         run git -C "$COMFYUI_DIR" fetch -q --depth 1 origin tag "$COMFYUI_TAG"
-        run git -C "$COMFYUI_DIR" checkout -q "$COMFYUI_TAG"
+        run git -C "$COMFYUI_DIR" -c advice.detachedHead=false checkout -q "$COMFYUI_TAG"
         UPGRADED=1
     fi
 fi
@@ -49,7 +49,7 @@ GGUF="$COMFYUI_DIR/custom_nodes/ComfyUI-GGUF"
 if [ ! -d "$GGUF" ]; then
     echo "== ComfyUI-GGUF (GGUF models)"
     run git clone -q https://github.com/city96/ComfyUI-GGUF.git "$GGUF"
-    run git -C "$GGUF" checkout -q "$GGUF_COMMIT"
+    run git -C "$GGUF" -c advice.detachedHead=false checkout -q "$GGUF_COMMIT"
     run git -C "$GGUF" apply "$HERE/patches/comfyui-gguf-qwen-image21.patch"
 fi
 # MOSS-Image GGUF (machines without NVIDIA): also into a ComfyUI-GGUF cloned before this patch existed
