@@ -26,7 +26,7 @@ def _refs(wf, cond):
 
 def test_catalog_row():
     m = catalog.resolve("flux2-klein-4b")
-    assert m.tasks == ("edit",) and m.max_images == 4 and m.steps_default == 4
+    assert m.tasks == ("generate", "edit") and m.max_images == 4 and m.steps_default == 4
     assert m.file == "flux-2-klein-4b-Q8_0.gguf" and catalog.BUNDLE_OF[m.id] == "flux2-klein-4b"
     assert catalog.DEFAULTS["edit"] == "qwen-edit-2511"        # the default stays until Novel-App's tests say otherwise
     names = {f.name for f in bundles.files_of("flux2-klein-4b")}
@@ -71,6 +71,27 @@ def test_aspect_ratio_and_steps():
 def test_one_to_four_images(names):
     with pytest.raises(ValueError):
         comfy.build_klein_edit_workflow(names, prompt="p", model_name="m.gguf", seed=1)
+
+
+def test_text_to_image_is_the_same_graph_without_references():
+    """2026-12-03 (owner: "FLUX.2 klein can make pictures from text too"): no input image = text to image, its size
+    from the aspect ratio -- ComfyUI's own klein text-to-image template is this graph without ReferenceLatent."""
+    wf = comfy.build_klein_edit_workflow([], prompt="a red bicycle", model_name="m.gguf", seed=3, aspect_ratio="3:4")
+    assert not _by_type(wf, "ReferenceLatent") and not _by_type(wf, "LoadImage")
+    (_, latent), = _by_type(wf, "EmptyFlux2LatentImage")
+    assert (latent["inputs"]["width"], latent["inputs"]["height"]) == comfy.KLEIN_SIZES["3:4"]
+    (_, guider), = _by_type(wf, "CFGGuider")
+    assert wf[guider["inputs"]["positive"][0]]["class_type"] == "CLIPTextEncode"
+    assert wf[guider["inputs"]["negative"][0]]["class_type"] == "ConditioningZeroOut"
+
+
+def test_generations_route_klein_to_its_graph():
+    req = comfy.ComfyUIGenerateRequest(prompt="a red bicycle", negative_prompt="", model_name="flux-2-klein-4b-Q8_0.gguf",
+                                       aspect_ratio="16:9", base_resolution=1024, steps=None, seed=5)
+    wf = comfy._build_patched_generate_workflow(req)
+    (_, latent), = _by_type(wf, "EmptyFlux2LatentImage")
+    assert (latent["inputs"]["width"], latent["inputs"]["height"]) == comfy.KLEIN_SIZES["16:9"]
+    assert not _by_type(wf, "ReferenceLatent")
 
 
 def test_a_safetensors_checkpoint_uses_the_core_loader():

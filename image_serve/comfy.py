@@ -331,9 +331,10 @@ def is_klein(model_name: Optional[str]) -> bool:
 
 def build_klein_edit_workflow(image_names: List[str], prompt: str, model_name: str, seed: int,
                               steps: Optional[int] = None, aspect_ratio: Optional[str] = None) -> Dict[str, Any]:
-    """A FLUX.2 [klein] edit with these uploaded pictures (in order, "image 1..4" in the prompt)."""
-    if not 1 <= len(image_names) <= KLEIN_MAX_IMAGES:
-        raise ValueError(f"FLUX.2 [klein] takes 1 to {KLEIN_MAX_IMAGES} images")
+    """A FLUX.2 [klein] edit with these uploaded pictures (in order, "image 1..4" in the prompt) -- or, without any,
+    a picture from text in the size of `aspect_ratio` (the same graph without ReferenceLatent, 2026-12-03)."""
+    if len(image_names) > KLEIN_MAX_IMAGES or (not image_names and aspect_ratio is None):
+        raise ValueError(f"FLUX.2 [klein] takes 1 to {KLEIN_MAX_IMAGES} images, or none and an aspect_ratio")
     if aspect_ratio is not None and aspect_ratio not in KLEIN_SIZES:
         raise ValueError(f"aspect_ratio: {', '.join(KLEIN_SIZES)}")
     gguf = model_name.lower().endswith(".gguf")
@@ -1240,6 +1241,11 @@ def _build_patched_generate_workflow(req: ComfyUIGenerateRequest) -> dict:
                                aspect_ratio=req.aspect_ratio)
         except ValueError as e:
             raise HTTPException(status_code=400, detail=str(e))
+    if is_klein(req.model_name):   # text to image: its edit graph without reference pictures
+        return build_klein_edit_workflow([], prompt=req.prompt, model_name=req.model_name,
+                                         seed=req.seed if req.seed is not None else random.randint(1, 10**14 - 1),
+                                         steps=req.steps,
+                                         aspect_ratio=req.aspect_ratio if req.aspect_ratio in KLEIN_SIZES else "1:1")
     if "ernie" in model_lower:
         workflow_file = "Ernie Turbo.json"
     elif "ideogram" in model_lower:

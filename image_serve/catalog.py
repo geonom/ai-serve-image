@@ -72,11 +72,13 @@ CATALOG: Tuple[ImageModel, ...] = (
     ImageModel("qwen-edit-2511-q3", "Qwen-Image-Edit 2511 (Q3_K_S)", "comfyui", "qwen-image-edit-2511-Q3_K_S.gguf",
                "Fastest (~40 s), but followed instructions less well in tests.", tasks=("edit", "style"),
                steps_default=4, steps_max=20, max_images=5),
-    # FLUX.2 [klein] 4B distilled (BFL, Apache-2.0; unsloth's GGUF Q8_0): edits with up to 4 reference images,
+    # FLUX.2 [klein] 4B distilled (BFL, Apache-2.0; unsloth's GGUF Q8_0): edits with up to 4 reference images (and, since
+    # 2026-12-03, pictures from text: the same graph without references),
     # 4 steps (2026-10-26, owner via Novel-App -- a second edit model to compare with 2511; comfy.build_klein_edit_workflow)
     ImageModel("flux2-klein-4b", "FLUX.2 [klein] 4B (Q8_0)", "comfyui", "flux-2-klein-4b-Q8_0.gguf",
-               "Edits from up to four reference images in 4 steps; small and fast, Apache-2.0. Trained on filtered data: "
-               "not for explicit pictures.", tasks=("edit",), steps_default=4, steps_max=50, max_images=4),
+               "Pictures from text, and edits from up to four reference images, in 4 steps; small and fast, Apache-2.0. "
+               "Trained on filtered data: not for explicit pictures.", tasks=("generate", "edit"), steps_default=4,
+               steps_max=50, max_images=4),
     # ComfyUI's own BiRefNet node (comfy_extras/nodes_bg_removal.py, since 2026-05); Comfy-Org's repackaged file
     # MOSS-Image edits (2026-11-23, owner via Novel-App): akhaliq's MOSS-Image-Edit-HQ LoRA v5 (Apache-2.0, the
     # card's recommended checkpoint; its ai-toolkit-format weights/armV5/armV5.safetensors) on the int8 MOSS main
