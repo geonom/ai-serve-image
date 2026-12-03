@@ -1,6 +1,6 @@
 """Every image model the gateway offers, across providers -- one list for apps to pick from.
 
-Before this, apps chose an image model by typing a checkpoint filename (StoryTime's settings), which only
+Before this, apps chose an image model by typing a checkpoint filename (StoryApp's settings), which only
 reached the main ComfyUI and broke silently on a typo; MOSS-Image and Iris weren't reachable that way at all.
 `GET /v1/images/models` lists this catalog (with live availability: is the model file on disk), and
 `/v1/images/generations` accepts its ids, plus an `aspect_ratio` that each provider turns into a size it
@@ -64,7 +64,7 @@ CATALOG: Tuple[ImageModel, ...] = (
     # Editing: Qwen-Image-Edit 2511 with lightx2v's 2511 Lightning 4-step LoRA baked into the workflows
     # (TextEncodeQwenImageEditPlus; takes a second image, so it also does style transfer).
     # the older pre-2511 Qwen-Image-Edit files were removed (owner, 2026-10-21) -- their names, still stored in
-    # language_learning and Munin, now mean this one
+    # language-app and Notes-App, now mean this one
     ImageModel("qwen-edit-2511", "Qwen-Image-Edit 2511 (Q2_K)", "comfyui", "qwen-image-edit-2511-Q2_K.gguf",
                "The default for editing and style transfer; keeps characters consistent over many images, takes two images (~50 s).",
                tasks=("edit", "style"), steps_default=4, steps_max=20, max_images=5,
@@ -73,12 +73,12 @@ CATALOG: Tuple[ImageModel, ...] = (
                "Fastest (~40 s), but followed instructions less well in tests.", tasks=("edit", "style"),
                steps_default=4, steps_max=20, max_images=5),
     # FLUX.2 [klein] 4B distilled (BFL, Apache-2.0; unsloth's GGUF Q8_0): edits with up to 4 reference images,
-    # 4 steps (2026-10-26, owner via V-Noveller -- a second edit model to compare with 2511; comfy.build_klein_edit_workflow)
+    # 4 steps (2026-10-26, owner via Novel-App -- a second edit model to compare with 2511; comfy.build_klein_edit_workflow)
     ImageModel("flux2-klein-4b", "FLUX.2 [klein] 4B (Q8_0)", "comfyui", "flux-2-klein-4b-Q8_0.gguf",
                "Edits from up to four reference images in 4 steps; small and fast, Apache-2.0. Trained on filtered data: "
                "not for explicit pictures.", tasks=("edit",), steps_default=4, steps_max=50, max_images=4),
     # ComfyUI's own BiRefNet node (comfy_extras/nodes_bg_removal.py, since 2026-05); Comfy-Org's repackaged file
-    # MOSS-Image edits (2026-11-23, owner via V-Noveller): akhaliq's MOSS-Image-Edit-HQ LoRA v5 (Apache-2.0, the
+    # MOSS-Image edits (2026-11-23, owner via Novel-App): akhaliq's MOSS-Image-Edit-HQ LoRA v5 (Apache-2.0, the
     # card's recommended checkpoint; its ai-toolkit-format weights/armV5/armV5.safetensors) on the int8 MOSS main
     # model, ComfyUI's native TextEncodeMOSSImageEdit (comfy.build_moss_edit_workflow). `file` is the LoRA.
     ImageModel("moss-edit-v5", "MOSS-Image Edit v5 (LoRA)", "comfyui", "MOSS/moss-edit-hq-armV5.safetensors",
@@ -91,7 +91,7 @@ CATALOG: Tuple[ImageModel, ...] = (
                "Cuts out the foreground: the same image back as a PNG with transparency (~1 GB VRAM, seconds).",
                aspects=(), tasks=("remove_background",), steps_default=1, steps_adjustable=False, steps_max=1,
                max_images=1),
-    # Upscalers (2026-11-24, owner via V-Noveller: zoomed-in reader backgrounds): xinntao's Real-ESRGAN weights
+    # Upscalers (2026-11-24, owner via Novel-App: zoomed-in reader backgrounds): xinntao's Real-ESRGAN weights
     # (BSD-3-Clause, from the project's GitHub releases) on ComfyUI's own UpscaleModelLoader/ImageUpscaleWithModel
     # (comfy.upscale_workflow). Always 4x; 2x = the 4x result halved (lanczos). Enlarges, adds no new content.
     ImageModel("realesrgan-x4", "Real-ESRGAN x4plus (upscale)", "comfyui", "RealESRGAN_x4plus.pth",

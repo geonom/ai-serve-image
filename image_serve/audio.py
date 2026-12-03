@@ -1,5 +1,5 @@
 """Music and sound effects through ComfyUI -- the `audio` capability (ai-serve-ui docs/plugins.md "audio" and
-"Long work: jobs"), added 2026-10-30 (owner: "bau das mit SFX und ACE-Step"; V-Noveller wants background music per
+"Long work: jobs"), added 2026-10-30 (owner: "bau das mit SFX und ACE-Step"; Novel-App wants background music per
 location and sound effects).
 
 Models:

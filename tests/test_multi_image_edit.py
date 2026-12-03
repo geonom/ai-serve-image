@@ -1,4 +1,4 @@
-"""Edits with several images and a chosen output shape (2026-10-24, for V-Noveller's event pictures: "the creature
+"""Edits with several images and a chosen output shape (2026-10-24, for Novel-App's event pictures: "the creature
 from picture 2 in the scene of picture 1", in 16:9; owner: a background and up to four characters, e.g. a group
 photo). Qwen-Image-Edit 2511's TextEncodeQwenImageEditPlus takes up to three images ("Picture 1..3" in its prompt).
 Four or five images: images 2..5 are stitched left to right into picture 2 -- tried 2026-10-24 with a market square

@@ -1,5 +1,5 @@
 """Background removal (task remove_background): ComfyUI's own BiRefNet node behind /v1/images/edits -- an image in, the
-same image with an alpha channel out. For character art in visual novels (V-Noveller) and anything else that needs
+same image with an alpha channel out. For character art in visual novels (Novel-App) and anything else that needs
 cut-out figures."""
 import json
 

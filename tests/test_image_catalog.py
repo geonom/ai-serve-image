@@ -21,7 +21,7 @@ def test_ids_are_unique_and_lowercase():
 @pytest.mark.parametrize("name, want", [
     ("z-image-turbo", "z-image-turbo"),
     ("Z-Image-Turbo", "z-image-turbo"),
-    ("z_image_turbo-Q6_K.gguf", "z-image-turbo"),        # what StoryTime stored before
+    ("z_image_turbo-Q6_K.gguf", "z-image-turbo"),        # what StoryApp stored before
     ("ernie-image-turbo-Q6_K.gguf", "ernie-turbo"),
     ("qwen_image_2.1_int8_convrot.safetensors", "qwen-image-2.1-int8"),
 ])
@@ -71,7 +71,7 @@ def test_steps_per_model():
 # ------------------------------------------------------------------ editing and style transfer
 # 2026-10-20: edit models joined the catalog. 2026-10-21: the older pre-2511 Qwen-Image-Edit files were removed
 # (owner: the old workflow was broken and shouldn't be usable); their names now mean the 2511 Q2_K, so callers that
-# stored them (language_learning, Munin) keep working.
+# stored them (language-app, Notes-App) keep working.
 
 def test_edit_and_style_models_are_in_the_catalog():
     edit = {m.id for m in catalog.CATALOG if "edit" in m.tasks}

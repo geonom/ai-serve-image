@@ -1,4 +1,4 @@
-"""ComfyUI's pid as the GPU manager sees it (2026-11-24, V-Noveller's painting run): two jobs auto-started ComfyUI at
+"""ComfyUI's pid as the GPU manager sees it (2026-11-24, Novel-App's painting run): two jobs auto-started ComfyUI at
 once, the second process died on the taken port and its dead pid stayed in state. The gateway then counted the live
 ComfyUI's 10-16 GB as "other programs" -- never freed, so the next model never fit."""
 import asyncio

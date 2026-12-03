@@ -1,4 +1,4 @@
-"""The MOSS prompt enhancer (image_serve/moss_brief.py, 2026-10-24; asked for by V-Noveller, the owner said build it):
+"""The MOSS prompt enhancer (image_serve/moss_brief.py, 2026-10-24; asked for by Novel-App, the owner said build it):
 apps send only content -- a `medium` (cover, title card, document, poster, item, sign) and a `brief` (the literal
 texts, what should be seen, the style, what must not be in it); image-serve builds the layout MOSS-Image does best
 with (MOSS report: JSON layouts beat prose, text kept apart from objects, explicit line breaks). A language model

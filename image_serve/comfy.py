@@ -314,7 +314,7 @@ def patch_edit_workflow(workflow: Dict[str, Any], image_names: List[str], prompt
     return workflow
 
 
-# FLUX.2 [klein] 4B (2026-10-26, owner via V-Noveller: an Apache-2.0 edit model besides Qwen-Image-Edit 2511), built
+# FLUX.2 [klein] 4B (2026-10-26, owner via Novel-App: an Apache-2.0 edit model besides Qwen-Image-Edit 2511), built
 # like ComfyUI's own klein edit template (comfyui_workflow_templates: image_flux2_klein_*_image_edit): each image
 # scaled to ~1 MP, VAE-encoded, chained as a ReferenceLatent onto the prompt and onto the zeroed negative; distilled,
 # so cfg 1 and 4 steps. BFL: up to 4 reference images. Text encoder = the Qwen3-4B GGUF Z-Image Turbo uses.
@@ -388,7 +388,7 @@ def extra_image_graph(model_name: Optional[str]) -> Optional[Any]:
     return next((g for g in EXTRA_IMAGE_GRAPHS if g.matches(model_name)), None)
 
 
-# MOSS-Image edits with an edit LoRA (2026-11-23, owner via V-Noveller: akhaliq/MOSS-Image-Edit-HQ v5, Apache-2.0),
+# MOSS-Image edits with an edit LoRA (2026-11-23, owner via Novel-App: akhaliq/MOSS-Image-Edit-HQ v5, Apache-2.0),
 # the model card's native ComfyUI path: LoRA loader after the MOSS main model, TextEncodeMOSSImageEdit (ComfyUI's own
 # node, >= v0.43) with edit_format "ai-toolkit" (the LoRA's training layout) for the positive and, with an empty
 # prompt, the negative; the node uses the references at the size they come in, so each is scaled to ~1 MP first (the
@@ -1454,7 +1454,7 @@ async def _comfyui_gpu_preflight(workflow: Dict[str, Any], label: str, pinned: b
                 raise
             res, why, refusal = None, e.detail, e
         if res is None and not pinned and state.comfyui_process is not None:
-            # 2026-11-24 (V-Noveller): ComfyUI sat on GPU 1 (started there while GPU 0 was full), GPU 0 held only an
+            # 2026-11-24 (Novel-App): ComfyUI sat on GPU 1 (started there while GPU 0 was full), GPU 0 held only an
             # idle Qwen 27B -- the free-room check above can't see that unloading it would make room, so every job
             # got a 507. An idle ComfyUI asks the other GPUs too (the gateway unloads idle users there) and moves.
             if await _comfyui_busy_reason() is None:

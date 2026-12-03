@@ -110,7 +110,7 @@ def test_edit_endpoints_take_catalog_ids(client, monkeypatch):
 
 
 def test_edits_take_a_seed(client, monkeypatch):
-    # the Figurenwerkstatt (2026-10-21) needs reproducible character images; without seed it stays random
+    # the Figure-Workshop (2026-10-21) needs reproducible character images; without seed it stays random
     seen = []
 
     async def fake_edit(req):

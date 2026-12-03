@@ -155,7 +155,7 @@ def test_moves_to_a_free_gpu_instead_of_unloading_others(fake, monkeypatch):
 
 
 def test_moves_where_unloading_an_idle_user_makes_room(fake, monkeypatch):
-    """2026-11-24 (V-Noveller): ComfyUI on GPU 1 (desktop programs, no room even after unloading), GPU 0 full of
+    """2026-11-24 (Novel-App): ComfyUI on GPU 1 (desktop programs, no room even after unloading), GPU 0 full of
     an idle Qwen 27B -- the free room said "stay", so every job was a 507. The other GPU is asked too; its yes
     (the gateway unloads the idle model) moves ComfyUI there."""
     from image_serve import gpu as local

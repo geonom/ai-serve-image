@@ -1,4 +1,4 @@
-"""Upscaling (2026-11-24, owner via V-Noveller: reader backgrounds shown zoomed in got soft): Real-ESRGAN x4plus and
+"""Upscaling (2026-11-24, owner via Novel-App: reader backgrounds shown zoomed in got soft): Real-ESRGAN x4plus and
 x4plus-anime on ComfyUI's own UpscaleModelLoader + ImageUpscaleWithModel; task `upscale`, `scale` 2 (default) or 4,
 2x = the 4x result halved with lanczos; results above ~16.8 MP are refused before anything is queued."""
 import struct

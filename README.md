@@ -1,6 +1,7 @@
-# image-serve -- ComfyUI as an ai-serve plugin
+# ai-serve-image -- ComfyUI as an ai-serve plugin (image-serve)
 
-Image generation, image editing and style transfer for [ai-serve](https://github.com/geonom/ai-serve), run by
+Image generation, image editing and style transfer -- and video (LTX-2.5, Wan 2.2) and music and sound effects -- for
+[ai-serve](https://github.com/geonom/ai-serve), run by
 [ComfyUI](https://github.com/Comfy-Org/ComfyUI). ai-serve reaches it through its standard image API
 (`/v1/images/generations`, `/v1/images/edits`); ComfyUI starts only when an image is asked for and gives its memory
 back when idle. ComfyUI's own web interface is passed through as well.
@@ -23,9 +24,16 @@ Only one of the two MOSS-Image downloads is offered: int8 with an NVIDIA GPU (fa
 All are Apache-2.0. Each file is pinned by Hugging Face repo, size and sha256 (`image_serve/bundles.py`) and
 checked while downloading.
 
-## Setup
+## Install in ai-serve
 
-It comes with ai-serve (`plugins/image-serve`). Nothing has to be done by hand (tried on Linux): the plugin starts even
+From the dashboard (*Compute & models → Plugins → Images, video, music (ComfyUI) → Install*: you see what its setup will do first), from
+the Playground page that needs it, with the setup offer (`./ai-serve setup --offers image-comfyui`), or at the terminal:
+
+```bash
+./ai-serve plugin add https://github.com/geonom/ai-serve-image   # clones into plugins/, runs setup.sh after you confirm
+```
+
+Nothing more has to be done by hand (tried on Linux): the plugin starts even
 before ComfyUI is set up, and the Playground or the dashboard (*Compute & models → Downloads*) offer ComfyUI and the models -- a
 model download sets up ComfyUI first. By hand:
 

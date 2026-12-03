@@ -1,4 +1,4 @@
-"""MOSS-Image edits with akhaliq's MOSS-Image-Edit-HQ LoRA, v5 (2026-11-23, owner via V-Noveller; Apache-2.0,
+"""MOSS-Image edits with akhaliq's MOSS-Image-Edit-HQ LoRA, v5 (2026-11-23, owner via Novel-App; Apache-2.0,
 trained on MOSS-Image-SFT). ComfyUI's native path, as the model card's "Option A": the MOSS main model, the LoRA in
 its ai-toolkit format through LoraLoaderModelOnly, TextEncodeMOSSImageEdit (ComfyUI >= v0.43) with
 edit_format = ai-toolkit for the positive and the negative (empty prompt), each reference scaled to ~1 MP first (the

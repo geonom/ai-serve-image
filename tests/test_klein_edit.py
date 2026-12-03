@@ -1,4 +1,4 @@
-"""FLUX.2 [klein] 4B as a second edit model (2026-10-26, owner via V-Noveller: an Apache-2.0 alternative to
+"""FLUX.2 [klein] 4B as a second edit model (2026-10-26, owner via Novel-App: an Apache-2.0 alternative to
 Qwen-Image-Edit 2511, as a GGUF). Built like ComfyUI's own klein edit template: the text conditioning gets one
 ReferenceLatent per input image (scaled to ~1 MP, VAE-encoded) on the positive and on the zeroed negative side,
 CFGGuider at cfg 1 (distilled), Flux2Scheduler with 4 steps; the output has the first image's shape unless an aspect
@@ -28,7 +28,7 @@ def test_catalog_row():
     m = catalog.resolve("flux2-klein-4b")
     assert m.tasks == ("edit",) and m.max_images == 4 and m.steps_default == 4
     assert m.file == "flux-2-klein-4b-Q8_0.gguf" and catalog.BUNDLE_OF[m.id] == "flux2-klein-4b"
-    assert catalog.DEFAULTS["edit"] == "qwen-edit-2511"        # the default stays until V-Noveller's tests say otherwise
+    assert catalog.DEFAULTS["edit"] == "qwen-edit-2511"        # the default stays until Novel-App's tests say otherwise
     names = {f.name for f in bundles.files_of("flux2-klein-4b")}
     assert names == {"flux-2-klein-4b-Q8_0.gguf", "Qwen3-4B-UD-Q6_K_XL.gguf", "flux2-vae.safetensors"}
 
