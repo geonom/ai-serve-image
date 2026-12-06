@@ -112,13 +112,22 @@ made up itself. With a calmer background and the same seed, "Käsekuchen" once b
 **LTX-2.5 (int8), video with sound** -- *Slow camera move along a cooling rack of freshly baked cheesecakes in a bakery
 at dawn, steam rising; the quiet hum of fridges and a radio far away* (4 s, 960×544, made smaller here; seed 41, 59.5 s)
 
-[![A still from the video: cheesecakes on a cooling rack](docs/examples/video.view.jpg)](docs/examples/video.mp4)
+https://github.com/user-attachments/assets/4ae6a2a0-ef7b-434a-9539-dfddaba264b7
+
+(the file: [video.mp4](docs/examples/video.mp4))
 
 **Stable Audio 3 SFX** -- *a heavy industrial bakery oven door opens with a clunk, a tray slides out, the door shuts*
-(4 s, seed 3, 19.3 s): [sfx.mp3](docs/examples/sfx.mp3)
+(4 s, seed 3, 19.3 s):
+
+https://github.com/user-attachments/assets/b1a71566-3754-4dc8-8884-ef2301c47c5f
+
+(as audio: [sfx.mp3](docs/examples/sfx.mp3))
 
 **ACE-Step 1.5 Turbo, a song** -- "Cheesecake for Christmas", 2:30 made in 47.1 s (seed 24); an excerpt (0:28–1:00):
-[song-excerpt.mp3](docs/examples/song-excerpt.mp3). Style: *warm 1980s soft rock Christmas song, steady mid-tempo
+
+https://github.com/user-attachments/assets/9daff1e4-a585-49ad-9eb8-20f8b91ffad0
+
+(as audio: [song-excerpt.mp3](docs/examples/song-excerpt.mp3)) Style: *warm 1980s soft rock Christmas song, steady mid-tempo
 driving rhythm, electric piano, warm bass, gentle electric guitar, sleigh bells, raspy male baritone vocals, nostalgic,
 cosy, on the road home at night*. The first lines of the lyrics:
 
