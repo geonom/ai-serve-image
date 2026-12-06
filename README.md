@@ -70,8 +70,10 @@ Python) or remove `COMFYUI_DIR` to let image-serve use its own.
 
 **Status:** tested on Linux with NVIDIA (fresh setup with ComfyUI v0.42.4 and CUDA 13: Z-Image, Qwen-Image 2.1,
 editing, style transfer, MOSS with and without layout, int8, bf16 and the GGUF; a real bundle file downloaded and
-checked). ERNIE runs on the developer's machine but wasn't part of the fresh-setup test. **Apple Silicon:** Z-Image
-(download and images) works on an M5 Pro. MOSS-Image's GGUF ran without CUDA on a Linux CPU (one image in ~4 min at
+checked). ERNIE runs on the developer's machine but wasn't part of the fresh-setup test. **Apple Silicon** (M5 Pro,
+24 GB, fresh copy through the setup offer, ~18.5 GB): Z-Image Turbo 1024x1024 in 51 s (76 s with loading), FLUX.2
+[klein] edits in ~34 s and pictures from text in ~12 s (less reliable with fine structures such as spokes -- Z-Image
+stays the default), BiRefNet cut-out 9-12 s; peak memory ~11.4 GB klein, ~13.4 GB Z-Image. MOSS-Image's GGUF ran without CUDA on a Linux CPU (one image in ~4 min at
 256 px, 1 step -- the int8 file didn't finish one step there in 20 min), including its w4a8 text encoder; on a Mac (M5 Pro, 24 GB) turbo-4 at 1024 px took 26 s
 (71 s with loading), German text with umlauts came out right, `layout` kept its boxes; peak ~11.4 GB, of it the 7.3 GB
 text encoder -- with less memory ComfyUI would free the encoder before the main model, but a 16 GB Mac is not tried. Qwen-Image-Edit's fp8 text encoder is made for CUDA and may not work on a Mac. AMD: not tried.
