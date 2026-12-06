@@ -10,6 +10,7 @@ import glob
 import json
 import logging
 import os
+import platform
 import random
 import re
 import subprocess
@@ -794,6 +795,16 @@ async def get_comfyui_image(filename: str):
 _START_LOCK = asyncio.Lock()
 
 
+def platform_args(system: Optional[str] = None, machine: Optional[str] = None) -> List[str]:
+    """ComfyUI flags this kind of machine needs. Apple Silicon (Metal): every VAE in fp32 -- Stable Audio 3's audio
+    VAE in bf16 gave only noise there, in fp32 the right sound (measured on an M5 Pro, 2026-12-06: model fp16 +
+    VAE fp32 right, all else noise). ComfyUI sets the VAE's dtype for all VAEs at once, so the picture VAEs
+    (Z-Image, klein) run in fp32 too; what that costs there is not measured yet."""
+    system = system if system is not None else platform.system()
+    machine = machine if machine is not None else platform.machine()
+    return ["--fp32-vae"] if system == "Darwin" and machine == "arm64" else []
+
+
 @router.post("/api/comfyui/start", summary="Start ComfyUI instance")
 async def start_comfyui(req: ComfyUIStartRequest):
     async with _START_LOCK:     # one start at a time (two at once: the second dies on the port, see live_pid)
@@ -823,6 +834,7 @@ async def _start_comfyui_locked(req: ComfyUIStartRequest):
     cmd += extra_model_paths_args(COMFYUI_DIR, COMFYUI_MODELS_ROOT, LOGS_DIR)
     if gpu_id is not None:
         cmd += ["--cuda-device", str(gpu_id)]
+    cmd += platform_args()
     try:
         log_path = os.path.join(LOGS_DIR, "comfyui.log")
         log_file = open(log_path, "w", encoding="utf-8")
