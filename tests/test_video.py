@@ -208,8 +208,8 @@ def test_job_flow_with_a_fake_comfyui(monkeypatch, root, tmp_path):
 
     monkeypatch.setattr(plugin, "_sage_available", lambda: False)
 
-    async def queue(workflow, label):
-        seen["workflow"] = workflow
+    async def queue(workflow, label, video=False):
+        seen["workflow"], seen["video"] = workflow, video
         state.comfyui_tasks["p1"] = {"status": "processing", "progress": {"value": 50}}
         return {"status": "queued", "task_id": "p1"}
 
@@ -229,7 +229,7 @@ def test_job_flow_with_a_fake_comfyui(monkeypatch, root, tmp_path):
         if st["status"] == "done":
             break
         time.sleep(0.02)
-    assert st["status"] == "done" and seen["upload"] == b"\x89PNG"
+    assert st["status"] == "done" and seen["upload"] == b"\x89PNG" and seen["video"] is True
     assert seen["workflow"]["img"]["inputs"]["image"] == "uploaded.png"
     f = st["result"]["files"][0]
     assert f["type"] == "video/mp4" and f["url"] == f"/v1/video/jobs/{jid}/files/{jid}.mp4"

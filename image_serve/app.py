@@ -476,10 +476,10 @@ async def _run_video_job(job: video.Job, req: video.VideoRequest) -> None:
                     "sage_attention": req.sage and _sage_available(), "steps": req.steps}
         image_name = None
         if req.image is not None:
-            await comfy._ensure_comfyui_running()
+            await comfy._ensure_comfyui_running(video=True)
             image_name = await comfy._upload_image_to_comfyui(req.image)
         workflow = video.workflow(req, image_name, f"video/{job.id}", sage=_sage_available())
-        queued = await comfy.queue_workflow(workflow, req.model.label)
+        queued = await comfy.queue_workflow(workflow, req.model.label, video=True)
         job.prompt_id = queued["task_id"]
         job.message = "generating"
         data = base64.b64decode(await comfy._await_comfyui_task(job.prompt_id))

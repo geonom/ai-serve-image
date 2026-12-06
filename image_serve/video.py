@@ -95,7 +95,7 @@ CATALOG: Tuple[VideoModel, ...] = (
                "Text or picture -> video with matching sound (voices, ambience). Fast: ~20 s for 4 s at 1024x576 on a 3090 "
                "(Lightricks' int8 file, 21.5 GB -- needs a 24 GB card).",
                "LTX-2 Community License (free below $10M annual revenue)", 24, 2, 8, 4,
-               ("1024x576", "576x1024", "768x768", "960x544", "544x960", "1280x704", "704x1280"), audio=True,
+               ("1024x576", "576x1024", "768x768", "960x544", "544x960", "1280x704", "704x1280", "512x512"), audio=True,
                default_steps=8),
     VideoModel("ltx-2.5-q3", "LTX-2.5 (distilled, Q3)", "ltx-2.5", ("text_to_video", "image_to_video"),
                (("unet", "ltx-2.5-22b-distilled-UD-Q3_K_XL.gguf"),
@@ -103,7 +103,7 @@ CATALOG: Tuple[VideoModel, ...] = (
                 ("vae", "ltx-2.5-video-vae-conv-bf16.safetensors"), ("vae", "ltx-2.5-audio-vae-bf16.safetensors")),
                "LTX-2.5 as unsloth's dynamic Q3 (12 GB): for 16 GB cards (~65 s for 4 s on a 4060 Ti).",
                "LTX-2 Community License (free below $10M annual revenue)", 24, 2, 8, 4,
-               ("1024x576", "576x1024", "768x768", "960x544", "544x960", "1280x704", "704x1280"), audio=True,
+               ("1024x576", "576x1024", "768x768", "960x544", "544x960", "1280x704", "704x1280", "512x512"), audio=True,
                default_steps=8),
     VideoModel("wan-2.2", "Wan 2.2 14B (4 steps, Q4)", "wan-2.2", ("image_to_video",),
                (("unet", "wan2.2_i2v_A14b_high_noise_lightx2v_4step_720p_260412-Q4_K_M.gguf"),

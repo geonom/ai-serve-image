@@ -99,6 +99,11 @@ Without a token, or before the licence is accepted, a plain `curl -L` gets an er
 file's name -- a few KB instead of gigabytes, and ComfyUI fails later with a confusing error. Check the sizes after
 downloading.
 
+**On a Mac with up to 24 GB** ComfyUI runs video jobs with `--disable-smart-memory`, so LTX's text encoder is freed
+before the main model runs (kept together they pushed a 24 GB Mac into swap); for pictures it stays off. ComfyUI is
+started again with the other setting when it is idle. LTX also offers `512x512`: on a 24 GB Mac (M5 Pro) 4 s with
+sound took 267 s there, 768x768 14 min (past Metal's 16 GB limit).
+
 ## License
 
 image-serve: AGPL-3.0, like ai-serve. ComfyUI (GPL-3.0) and ComfyUI-GGUF (Apache-2.0) are downloaded by `setup.sh`,

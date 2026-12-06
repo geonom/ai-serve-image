@@ -153,6 +153,8 @@ def _sanitize_image_filename(name: str) -> str:
 
 
 class ComfyUIStartRequest(BaseModel):
+    # a video job is coming: on a Mac with little memory ComfyUI then frees each model after use (platform_args)
+    video: bool = False
     # kept for callers from before image-serve; ignored -- ComfyUI always runs on the internal COMFY_PORT behind this
     # app (8189 is this app's own port now; a caller's port must never move ComfyUI onto it)
     port: int = 8189
@@ -795,14 +797,39 @@ async def get_comfyui_image(filename: str):
 _START_LOCK = asyncio.Lock()
 
 
-def platform_args(system: Optional[str] = None, machine: Optional[str] = None) -> List[str]:
+MODE_FLAGS = ("--disable-smart-memory",)    # flags a running ComfyUI is restarted for (when idle) if they change
+SMALL_MAC_GB = 24                           # unified memory up to this: video frees each model after use
+
+
+def platform_args(system: Optional[str] = None, machine: Optional[str] = None, ram_gb: Optional[float] = None,
+                  video: bool = False) -> List[str]:
     """ComfyUI flags this kind of machine needs. Apple Silicon (Metal): every VAE in fp32 -- Stable Audio 3's audio
     VAE in bf16 gave only noise there, in fp32 the right sound (measured on an M5 Pro, 2026-12-06: model fp16 +
     VAE fp32 right, all else noise). ComfyUI sets the VAE's dtype for all VAEs at once, so the picture VAEs
-    (Z-Image, klein) run in fp32 too; what that costs there is not measured yet."""
+    run in fp32 too: Z-Image 67.7 -> 70.4 s (+4 %), klein 21.9 -> 23.5 s (+7 %), pictures at most 7/255 apart.
+    Video on a Mac with up to 24 GB: --disable-smart-memory, so LTX's text encoder (14.6 GB) is freed before the
+    main model (11.7 GB) runs -- kept together they pushed the 24 GB Mac 17 GB into swap (768x768 took 14 min);
+    for pictures it stays off, since every job would then load its models again."""
     system = system if system is not None else platform.system()
     machine = machine if machine is not None else platform.machine()
-    return ["--fp32-vae"] if system == "Darwin" and machine == "arm64" else []
+    if not (system == "Darwin" and machine == "arm64"):
+        return []
+    if ram_gb is None:
+        ram_gb = psutil.virtual_memory().total / 1024 ** 3
+    return ["--fp32-vae"] + (["--disable-smart-memory"] if video and ram_gb <= SMALL_MAC_GB + 0.5 else [])
+
+
+def mode_differs(running: List[str], wanted: List[str]) -> bool:
+    """Whether a running ComfyUI started with `running` must be restarted for a job that wants `wanted`."""
+    return any((f in running) != (f in wanted) for f in MODE_FLAGS)
+
+
+def _running_args() -> List[str]:
+    pid = live_pid()
+    try:
+        return psutil.Process(pid).cmdline() if pid else []
+    except psutil.Error:
+        return []
 
 
 @router.post("/api/comfyui/start", summary="Start ComfyUI instance")
@@ -834,7 +861,7 @@ async def _start_comfyui_locked(req: ComfyUIStartRequest):
     cmd += extra_model_paths_args(COMFYUI_DIR, COMFYUI_MODELS_ROOT, LOGS_DIR)
     if gpu_id is not None:
         cmd += ["--cuda-device", str(gpu_id)]
-    cmd += platform_args()
+    cmd += platform_args(video=req.video)
     try:
         log_path = os.path.join(LOGS_DIR, "comfyui.log")
         log_file = open(log_path, "w", encoding="utf-8")
@@ -996,7 +1023,7 @@ async def get_comfyui_task(task_id: str):
 COMFYUI_START_TIMEOUT_S = int(os.environ.get("COMFYUI_START_TIMEOUT_S") or "120")
 
 
-async def _ensure_comfyui_running(gpu_id: Optional[int] = None):
+async def _ensure_comfyui_running(gpu_id: Optional[int] = None, video: bool = False):
     """Auto-starts ComfyUI if it isn't already up -- called from every generate/edit/
     style-transfer/models/workflows entry point so a caller never has to remember to
     call /api/comfyui/start explicitly first.
@@ -1010,9 +1037,17 @@ async def _ensure_comfyui_running(gpu_id: Optional[int] = None):
     POST /api/comfyui/stop + /api/comfyui/start(gpu_id=...), not automatic here.
     """
     status = await get_comfyui_status()
+    if status["ready"] and mode_differs(_running_args(), platform_args(video=video)):
+        reason = await _comfyui_busy_reason()
+        if reason is None:      # e.g. a video after pictures on a small Mac: started again with the other flags
+            logger.info(f"Restarting ComfyUI for a {'video' if video else 'picture'} job (other memory flags)")
+            await stop_comfyui()
+            status = await get_comfyui_status()
+        else:
+            logger.info(f"ComfyUI keeps its memory flags for this job: it is busy ({reason})")
     if not status["ready"]:
         logger.info(f"ComfyUI not ready — starting automatically (gpu_id={gpu_id})...")
-        await start_comfyui(ComfyUIStartRequest(port=state.comfyui_port, gpu_id=gpu_id))
+        await start_comfyui(ComfyUIStartRequest(port=state.comfyui_port, gpu_id=gpu_id, video=video))
         # a first start sets up its database and scans the models (found 2026-10-22: >15 s on a fresh ComfyUI;
         # slower machines need more) -- wait up to COMFYUI_START_TIMEOUT_S, but not for a process that already died
         for _ in range(COMFYUI_START_TIMEOUT_S):
@@ -1544,13 +1579,13 @@ async def check_room(workflow: Dict[str, Any], label: str) -> None:
     await _comfyui_gpu_preflight(workflow, label)
 
 
-async def queue_workflow(workflow: Dict[str, Any], label: str) -> Dict[str, str]:
+async def queue_workflow(workflow: Dict[str, Any], label: str, video: bool = False) -> Dict[str, str]:
     """Queue a workflow built elsewhere (MOSS-Image builds its own, image_serve/moss.py): ComfyUI started if needed,
     GPU room asked for its models, then tracked like any job -- the caller awaits it with _await_comfyui_task."""
     start_time = time.time()
     state.comfyui_active_model = label
     state.comfyui_last_used = start_time
-    await _ensure_comfyui_running()
+    await _ensure_comfyui_running(video=video)
     _reset_comfyui_idle_timer(state.comfyui_port)
     await _comfyui_gpu_preflight(workflow, label)
     client_id = str(uuid.uuid4())
