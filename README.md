@@ -33,7 +33,7 @@ the Playground page that needs it, with the setup offer (`./ai-serve setup --off
 ./ai-serve plugin add https://github.com/geonom/ai-serve-image   # clones into plugins/, runs setup.sh after you confirm
 ```
 
-Nothing more has to be done by hand (tried on Linux): the plugin starts even
+Nothing more has to be done by hand: the plugin starts even
 before ComfyUI is set up, and the Playground or the dashboard (*Compute & models → Downloads*) offer ComfyUI and the models -- a
 model download sets up ComfyUI first. By hand:
 
@@ -68,18 +68,6 @@ own (`COMFYUI_DIR` in `.env`) is never changed: MOSS is then listed with the rea
 yourself (`git fetch --depth 1 origin tag v0.42.4 && git checkout v0.42.4`, then its `requirements.txt` into its
 Python) or remove `COMFYUI_DIR` to let image-serve use its own.
 
-**Status:** tested on Linux with NVIDIA (fresh setup with ComfyUI v0.42.4 and CUDA 13: Z-Image, Qwen-Image 2.1,
-editing, style transfer, MOSS with and without layout, int8, bf16 and the GGUF; a real bundle file downloaded and
-checked). ERNIE runs on the developer's machine but wasn't part of the fresh-setup test. **Apple Silicon** (M5 Pro,
-24 GB, fresh copy through the setup offer, ~18.5 GB): Z-Image Turbo 1024x1024 in 51 s (76 s with loading), FLUX.2
-[klein] edits in ~34 s and pictures from text in ~12 s (less reliable with fine structures such as spokes -- Z-Image
-stays the default), BiRefNet cut-out 9-12 s; peak memory ~11.4 GB klein, ~13.4 GB Z-Image. MOSS-Image's GGUF ran without CUDA on a Linux CPU (one image in ~4 min at
-256 px, 1 step -- the int8 file didn't finish one step there in 20 min), including its w4a8 text encoder; on a Mac (M5 Pro, 24 GB) turbo-4 at 1024 px took 26 s
-(71 s with loading), German text with umlauts came out right, `layout` kept its boxes; peak ~11.4 GB, of it the 7.3 GB
-text encoder -- with less memory ComfyUI would free the encoder before the main model, but a 16 GB Mac is not tried. Qwen-Image-Edit's fp8 text encoder is made for CUDA and may not work on a Mac. AMD: not tried.
-On a Mac ComfyUI starts with `--fp32-vae`: Stable Audio 3's audio VAE gave only noise in bf16 on Metal; with fp32 a
-sound effect of 4 s took 5 s there (peak ~3.3 GB).
-
 ## Video
 
 The video models (`/v1/video/models`, `/v1/video/jobs`) are not among the downloads yet: their files go by hand into
@@ -103,8 +91,38 @@ downloading.
 
 **On a Mac with up to 24 GB** ComfyUI runs video jobs with `--disable-smart-memory`, so LTX's text encoder is freed
 before the main model runs (kept together they pushed a 24 GB Mac into swap); for pictures it stays off. ComfyUI is
-started again with the other setting when it is idle. LTX also offers `512x512`: on a 24 GB Mac (M5 Pro) 4 s with
-sound took 267 s there, 768x768 14 min (past Metal's 16 GB limit).
+started again with the other setting when it is idle. LTX also offers `512x512`, the practical size there (times
+in [Status](#mac-apple-silicon)).
+
+## Status
+
+### Linux (NVIDIA)
+
+Fresh setup with ComfyUI v0.42.4 and CUDA 13: Z-Image, Qwen-Image 2.1, editing, style transfer, MOSS with and
+without `layout` (int8, bf16 and the GGUF), a real bundle file downloaded and checked. ERNIE, sound effects, music and
+video (LTX-2.5, Wan 2.2) run on the developer's machine, but weren't part of the fresh-setup test. MOSS's GGUF also
+ran on a Linux CPU without CUDA (one picture in ~4 min at 256 px, 1 step; the int8 file didn't finish one step in 20
+min). AMD: not tried.
+
+### Mac (Apple Silicon)
+
+Measured on an M5 Pro with 24 GB, from a fresh copy:
+
+| What | Time | Peak memory |
+|---|---|---|
+| Z-Image Turbo, 1024×1024 | 51 s (76 s with loading) | ~13.4 GB |
+| FLUX.2 [klein], edit / picture from text | ~34 s / ~12 s (less reliable with fine structures such as spokes; Z-Image stays the default) | ~11.4 GB |
+| BiRefNet cut-out | 9–12 s | |
+| MOSS-Image (GGUF Q5), turbo-4, 1024×1024 | 26 s (71 s with loading); German text with umlauts right, `layout` kept its boxes | ~11.4 GB, of it the 7.3 GB text encoder |
+| Sound effect (Stable Audio 3), 4 s | 5 s | ~3.3 GB |
+| Video (LTX-2.5 Q3), 4 s with sound | 512×512: ~4 min; 768×768: 14 min (past Metal's 16 GB limit, swaps) | ~19.5 GB at 512×512 |
+
+- Not on a Mac: Qwen-Image-Edit (its fp8 text encoder is made for CUDA).
+- ComfyUI starts with `--fp32-vae` there: Stable Audio 3's audio VAE gave only noise in bf16 on Metal. Pictures
+  take 4–7 % longer with it.
+- Video on a Mac with up to 24 GB runs with `--disable-smart-memory` (see [Video](#video)).
+- The peaks show what ComfyUI keeps when there is room; with less memory it frees the text encoder before the main
+  model. A 16 GB Mac is not tried.
 
 ## License
 
