@@ -74,6 +74,28 @@ checked). ERNIE runs on the developer's machine but wasn't part of the fresh-set
 (download and images) works on an M5 Pro. MOSS-Image's GGUF ran without CUDA on a Linux CPU (one image in ~4 min at
 256 px, 1 step -- the int8 file didn't finish one step there in 20 min), including its w4a8 text encoder; on a Mac it
 is **not tried yet**. Qwen-Image-Edit's fp8 text encoder is made for CUDA and may not work on a Mac. AMD: not tried.
+On a Mac ComfyUI starts with `--fp32-vae`: Stable Audio 3's audio VAE gave only noise in bf16 on Metal.
+
+## Video
+
+The video models (`/v1/video/models`, `/v1/video/jobs`) are not among the downloads yet: their files go by hand into
+ComfyUI's model folders (`diffusion_models/`, `unet/`, `text_encoders/`, `vae/`, `latent_upscale_models/`), with the
+names `image_serve/video.py` lists per model. The catalog marks a model `available` once all its files are there.
+
+**LTX-2.5 needs a Hugging Face account with its licence accepted.** Some of its files (the int8 text encoder among
+them) come from `Lightricks/LTX-2.5`, and that repository is gated: sign in on Hugging Face, accept the LTX-2
+Community License on the repository's page, create a token and download with it:
+
+```bash
+export HF_TOKEN=<your token>
+hf download Lightricks/LTX-2.5 <file> --local-dir <ComfyUI models>/<folder>
+# or curl -- with -f, so a refusal stops it instead of saving the error page under the model's name:
+curl -fL -H "Authorization: Bearer $HF_TOKEN" -o <file> https://huggingface.co/Lightricks/LTX-2.5/resolve/main/<file>
+```
+
+Without a token, or before the licence is accepted, a plain `curl -L` gets an error page and saves it under the
+file's name -- a few KB instead of gigabytes, and ComfyUI fails later with a confusing error. Check the sizes after
+downloading.
 
 ## License
 
