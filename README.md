@@ -94,6 +94,48 @@ before the main model runs (kept together they pushed a 24 GB Mac into swap); fo
 started again with the other setting when it is idle. LTX also offers `512x512`, the practical size there (times
 in [Status](#mac-apple-silicon)).
 
+## Examples
+
+Made on 2026-12-06 through ai-serve's gateway on a Linux machine with an RTX 3090. Kernweiß, a vegan cheesecake bakery, is made up (it is the company in the tasks of ai-serve's benchmark). Times are from request to answer, loading the model included where it wasn't loaded yet.
+
+**Z-Image Turbo** -- *Product photo: a vegan blueberry cheesecake with one slice cut out, on a white marble counter in a
+small bright bakery, soft morning light* (seed 7, 44.9 s with loading)
+
+![A blueberry cheesecake with one slice cut out](docs/examples/zimage.webp)
+
+**MOSS-Image turbo-4** -- *A delivery van parked in front of a small bakery, on its side in large letters: "KERNWEISS –
+Vegane Käsekuchen"* (seed 11, 16.8 s). The asked-for lettering is right, with its ä; the signs in the background MOSS
+made up itself. With a calmer background and the same seed, "Käsekuchen" once became "Käsescan".
+
+![A delivery van with the lettering KERNWEISS – Vegane Käsekuchen](docs/examples/moss.webp)
+
+**LTX-2.5 (int8), video with sound** -- *Slow camera move along a cooling rack of freshly baked cheesecakes in a bakery
+at dawn, steam rising; the quiet hum of fridges and a radio far away* (4 s, 960×544, made smaller here; seed 41, 59.5 s)
+
+[![A still from the video: cheesecakes on a cooling rack](docs/examples/video.view.jpg)](docs/examples/video.mp4)
+
+**Stable Audio 3 SFX** -- *a heavy industrial bakery oven door opens with a clunk, a tray slides out, the door shuts*
+(4 s, seed 3, 19.3 s): [sfx.mp3](docs/examples/sfx.mp3)
+
+**ACE-Step 1.5 Turbo, a song** -- "Cheesecake for Christmas", 2:30 made in 47.1 s (seed 24); an excerpt (0:28–1:00):
+[song-excerpt.mp3](docs/examples/song-excerpt.mp3). Style: *warm 1980s soft rock Christmas song, steady mid-tempo
+driving rhythm, electric piano, warm bass, gentle electric guitar, sleigh bells, raspy male baritone vocals, nostalgic,
+cosy, on the road home at night*. The first lines of the lyrics:
+
+```
+[verse]
+Oven door is closing, it is half past four
+Twelve cheesecakes in the van and a dozen more
+Lemon, poppy, blueberry, wrapped up nice and tight
+Headlights on the snowy road, I'm driving through the night
+
+[chorus]
+Cheesecake for Christmas, rolling through the snow
+Blinking stars above me, glittering below
+Every little bakery waiting for my light
+Cheesecake for Christmas, everything's alright
+```
+
 ## Status
 
 ### Linux (NVIDIA)
