@@ -72,9 +72,11 @@ Python) or remove `COMFYUI_DIR` to let image-serve use its own.
 editing, style transfer, MOSS with and without layout, int8, bf16 and the GGUF; a real bundle file downloaded and
 checked). ERNIE runs on the developer's machine but wasn't part of the fresh-setup test. **Apple Silicon:** Z-Image
 (download and images) works on an M5 Pro. MOSS-Image's GGUF ran without CUDA on a Linux CPU (one image in ~4 min at
-256 px, 1 step -- the int8 file didn't finish one step there in 20 min), including its w4a8 text encoder; on a Mac it
-is **not tried yet**. Qwen-Image-Edit's fp8 text encoder is made for CUDA and may not work on a Mac. AMD: not tried.
-On a Mac ComfyUI starts with `--fp32-vae`: Stable Audio 3's audio VAE gave only noise in bf16 on Metal.
+256 px, 1 step -- the int8 file didn't finish one step there in 20 min), including its w4a8 text encoder; on a Mac (M5 Pro, 24 GB) turbo-4 at 1024 px took 26 s
+(71 s with loading), German text with umlauts came out right, `layout` kept its boxes; peak ~11.4 GB, of it the 7.3 GB
+text encoder -- with less memory ComfyUI would free the encoder before the main model, but a 16 GB Mac is not tried. Qwen-Image-Edit's fp8 text encoder is made for CUDA and may not work on a Mac. AMD: not tried.
+On a Mac ComfyUI starts with `--fp32-vae`: Stable Audio 3's audio VAE gave only noise in bf16 on Metal; with fp32 a
+sound effect of 4 s took 5 s there (peak ~3.3 GB).
 
 ## Video
 
