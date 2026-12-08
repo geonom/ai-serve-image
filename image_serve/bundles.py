@@ -5,14 +5,23 @@ Lightning LoRA its workflow uses). Each file is pinned here by Hugging Face repo
 files this plugin was tested with (2026-10-22, sha256 compared with the files on the owner's machine). A download
 streams to a temp file next to its target, hashes while writing, and is moved into place only when the hash matches;
 nothing from the request but the bundle id is used. All models here: Apache-2.0 (Wan 2.2 video too), BiRefNet and
-ACE-Step MIT, Stable Audio 3 the Stability AI Community License. Which one fits this machine and which is suggested
-per task: offers.py. A bundle with `needs` only makes
+ACE-Step MIT, Stable Audio 3 the Stability AI Community License, LTX-2.5 the LTX-2 Community License. Which one fits
+this machine and which is suggested per task: offers.py. A bundle with `needs` only makes
 sense on top of that one (and only where ComfyUI supports MOSS -- see app.py).
+
+Some files exist nowhere as one open download and are *assembled* here (AssembledFile, 2026-12-08): LTX-2.5's text
+encoder is Comfy-Org's Gemma 4 12B int8 (Apache-2.0, ungated) plus LTX's four projection tensors, read by HTTP byte
+range out of unsloth's 26 GB ungated bf16 encoder (only ~2.3 GB of it). The base file is checked by its sha256 while it
+streams, each tensor by its own, the written file by its own; any mismatch or error removes the temp file, so nothing
+half-done or wrong is ever left under the real name (as for whole files). Neither kind resumes: an interrupted
+download starts that file again.
 """
 from __future__ import annotations
 
 import hashlib
+import json
 import os
+import struct
 import tempfile
 import time
 import urllib.parse
@@ -35,6 +44,51 @@ class BundleFile:
     @property
     def url(self) -> str:
         return f"https://huggingface.co/{self.repo}/resolve/{self.rev}/{urllib.parse.quote(self.path)}"
+
+    def target(self, root: str) -> str:
+        return os.path.join(root, self.dir, self.name)
+
+
+@dataclass(frozen=True)
+class Remote:
+    """A file in a Hugging Face repo, read in parts (byte ranges)."""
+    repo: str
+    path: str
+    rev: str
+
+    @property
+    def url(self) -> str:
+        return f"https://huggingface.co/{self.repo}/resolve/{self.rev}/{urllib.parse.quote(self.path)}"
+
+
+@dataclass(frozen=True)
+class Tensor:
+    name: str
+    size: int          # bytes of its data
+    sha256: str        # of its data
+
+
+@dataclass(frozen=True)
+class AssembledFile:
+    """One safetensors file written here: `base`'s header entries, metadata and data (whole download, checked by its
+    sha256), then `tensors` appended -- each read by byte range from `source` (located through that file's own
+    header) and checked by its sha256; dtype and shape come from that header. The new header is the base's entries,
+    the added ones in this order with offsets after the base's last tensor, then `__metadata__`; compact JSON padded
+    with spaces to 8 bytes. The result must match `sha256`. `instead`: other files (dir, name, size) that serve the
+    same purpose -- when one of them is here, nothing is built (e.g. Lightricks' own encoder, fetched with a token)."""
+    bundle: str
+    dir: str
+    name: str
+    size: int
+    sha256: str
+    base: "BundleFile"
+    source: Remote
+    tensors: Tuple[Tensor, ...]
+    instead: Tuple[Tuple[str, str, int], ...] = ()
+
+    @property
+    def download_size(self) -> int:
+        return self.base.size + sum(t.size for t in self.tensors)
 
     def target(self, root: str) -> str:
         return os.path.join(root, self.dir, self.name)
@@ -141,12 +195,65 @@ FILES: Tuple[BundleFile, ...] = (
          "c3355d30191f1f066b26d93fba017ae9809dce6c627dda5f6a66eaa651204f68"),
         ("vae", "wan_2.1_vae.safetensors", 253815318,
          "2fc39d31359a4b0a64f55876d8ff7fa8d780956ae2cb13463b0223e15148976b"))),
+    # LTX-2.5 (2026-12-08; LTX-2 Community License: free, also commercially, below USD 10M annual revenue): unsloth's
+    # ungated repo (pinned commit; VAEs and upscaler unmodified copies of Lightricks' files per its NOTICE) -- the
+    # distilled GGUF saved under unet/ -- plus the assembled open text encoder (LTX_ENCODER below)
+    *(BundleFile(b, "unsloth/LTX-2.5-GGUF", f"distilled/{n}", "unet", n, size, sha,
+                 rev="ac3c540c6025903784336e99b2dc179385c4c3b7") for b, n, size, sha in (
+        ("ltx-2.5-q4", "ltx-2.5-22b-distilled-UD-Q4_K_XL.gguf", 14000234880,
+         "55442750eb0013d94fffaa4dadb577c5f4dc07107ec04389d41444f6e517d980"),
+        ("ltx-2.5-q3", "ltx-2.5-22b-distilled-UD-Q3_K_XL.gguf", 12000207232,
+         "252fef358340eba8d8a0427641b56e1d034ad1f4f8c307a507b7b265a0f8ff22"),
+        ("ltx-2.5-q2", "ltx-2.5-22b-distilled-UD-Q2_K_XL.gguf", 9500270976,
+         "d6fdc7e117f1a9780bdbe15c898d63c12a7d747847f54b276b69a6be5ce3c57d"))),
+    *(BundleFile(b, "unsloth/LTX-2.5-GGUF", f"{d}/{n}", d, n, size, sha, rev="ac3c540c6025903784336e99b2dc179385c4c3b7")
+      for b in ("ltx-2.5-q4", "ltx-2.5-q3", "ltx-2.5-q2") for d, n, size, sha in (
+        ("vae", "ltx-2.5-video-vae-conv-bf16.safetensors", 1452269922,
+         "685b06ee3d9b2039647698fc4ea33175112462fc374e2777312c907897dfce8d"),
+        ("vae", "ltx-2.5-audio-vae-bf16.safetensors", 364866540,
+         "c52733d37f6a7fb7949c3dc0fb468c6cb2169e4d836983a73babb9f0d54837a5"),
+        ("latent_upscale_models", "ltx-2.5-latent-spatial-upscaler-x2-bf16-1.0.safetensors", 995778752,
+         "eb5a71fe4068ee87ccdb1c3aa635e547ca76bd2d30ae20ae889f2c325c0677e8"))),
 )
+
+# LTX-2.5's text encoder from open files only (built and run on the 3090 2026-12-08: LTX-2.5 Q3, 5 s 1024x576 with
+# sound in 80 s, the spoken sentence word for word): Comfy-Org's Gemma 4 12B int8 (Apache-2.0, ungated) + the four
+# LTX projection tensors from unsloth's ungated bf16 with-proj encoder (byte-identical to those in Lightricks' gated
+# int8 file). Lightricks' own file (token route, docs/ltx.md) serves as well -- then nothing is built.
+LTX_ENCODER_NAME = "gemma4-12b-with-proj-ltx-2.5-open-int8-convrot.safetensors"
+LTX_GATED_ENCODER = ("text_encoders", "gemma4-12b-with-proj-ltx-2.5-comfy-int8-convrot.safetensors", 15372969374)
+
+
+def _ltx_encoder(bundle: str) -> AssembledFile:
+    return AssembledFile(
+        bundle, "text_encoders", LTX_ENCODER_NAME, 14367357514,
+        "51315effac9ab8068852b8041615434347dee0399bb0c008390cb51880dc9128",
+        base=BundleFile(bundle, "Comfy-Org/gemma-4", "text_encoders/gemma4_12b_int8_convrot.safetensors", "text_encoders",
+                        "gemma4_12b_int8_convrot.safetensors", 12055234634,
+                        "bf77dc0b435c487a638909d8f2ccf5a7e4c9838e7bc56545ea6e251a603c5793",
+                        rev="63d0f7c476756b88910170c1df75e2384ea1af31"),
+        source=Remote("unsloth/LTX-2.5-GGUF", "text_encoders/gemma4-12b-with-proj-ltx-2.5-bf16.safetensors",
+                      "ac3c540c6025903784336e99b2dc179385c4c3b7"),
+        tensors=(
+            Tensor("text_embedding_projection.audio_aggregate_embed.bias", 4096,
+                   "570ecf6ca4b99a93da9369bae90f7715ea4e49578bbb24cfff4a2e07a12b52ea"),
+            Tensor("text_embedding_projection.audio_aggregate_embed.weight", 770703360,
+                   "a8c597099afc4b5ed9f9087327000532b5a36d39a2d566053c8440a814efe872"),
+            Tensor("text_embedding_projection.video_aggregate_embed.bias", 8192,
+                   "ab66b4759c09baab4532b2a81f22ed2b6bbbef38f9e3df01f94dc452cfa8990e"),
+            Tensor("text_embedding_projection.video_aggregate_embed.weight", 1541406720,
+                   "9466bea962edd047bf8782329263ec357e72677fcfb94c0f2191e32dcdf254b1")),
+        instead=(LTX_GATED_ENCODER,))
+
+
+ASSEMBLED: Tuple[AssembledFile, ...] = tuple(_ltx_encoder(b) for b in ("ltx-2.5-q4", "ltx-2.5-q3", "ltx-2.5-q2"))
+
+LTX_LICENSE = "LTX-2 Community License (free below $10M revenue)"
 
 # Per bundle: what it's for (`tasks`, the plugin contract's words) and roughly how much GPU memory (unified memory on a
 # Mac, RAM without a GPU) it needs to run (`need_mb`: the largest model file ComfyUI holds at once + ~1.5 GB for
 # sampling, or a measured peak); `runs_on` limits it to kinds of machines (offers.KINDS), `untried_on` says where it
-# hasn't run yet. The order is the preference per task: offers.decide() suggests the first that fits.
+# hasn't run yet, `note` adds a word per kind of machine. The order is the preference per task: offers.decide() suggests the first that fits.
 BUNDLES: Dict[str, Dict[str, Any]] = {
     "z-image-turbo": {"label": "Z-Image Turbo", "license": "Apache-2.0",
                       "description": "Fast, photorealistic images from text -- the default image model",
@@ -184,9 +291,28 @@ BUNDLES: Dict[str, Dict[str, Any]] = {
     "moss-bf16": {"label": "MOSS-Image bf16 main model", "license": "Apache-2.0", "needs": "moss",
                   "description": "The full-precision main model (10 GB) for the bf16 MOSS variants; needs MOSS-Image",
                   "tasks": ("image", "text_in_image"), "need_mb": 11500},     # 9.5 GB model
-    # Video (2026-12-08; licences checked that day: Wan 2.2 -> lightx2v's 4-step distill -> Abiray's GGUF, all
-    # Apache-2.0). Picture -> video, no sound. LTX-2.5 isn't offered: its int8 text encoder is only in Lightricks'
-    # gated repo (token + accepting terms).
+    # Video (2026-12-08; licences checked that day). LTX-2.5 first: text or picture -> video with sound, the plugin's
+    # default video model. Its int8 text encoder used to be only in Lightricks' gated repo; now assembled from open
+    # files (ASSEMBLED). need_mb: the GGUF + ~2 GB (ComfyUI frees the 14 GB encoder before the video model when
+    # short; Q3 ran on a 16 GB 4060 Ti). Q4 and Q2 never ran anywhere yet -- offered, never ticked.
+    "ltx-2.5-q4": {"label": "LTX-2.5 video (Q4)", "license": LTX_LICENSE,
+                   "description": "Text or picture -> video with sound (voices, ambience); unsloth's Q4 (14 GB), "
+                                  "the open text encoder built from Comfy-Org's Gemma 4 + LTX's projection",
+                   "tasks": ("video", "text_to_video", "image_to_video"), "need_mb": 16000, "need_mb_apple": 20500, "slow_over_on": ("apple",),
+                   "untried_on": ("nvidia", "apple")},
+    "ltx-2.5-q3": {"label": "LTX-2.5 video (Q3)", "license": LTX_LICENSE,
+                   "description": "Text or picture -> video with sound (voices, ambience); unsloth's Q3 (12 GB): 5 s "
+                                  "at 1024x576 in 80 s on a 3090, 4 s in ~65 s on a 16 GB 4060 Ti",
+                   "tasks": ("video", "text_to_video", "image_to_video"), "need_mb": 14000,
+                   # measured on a 24 GB Mac (6.12.): a peak of ~18.5 GB (the GPU manager's learned need), past the
+                   # ~16 GB such a Mac lets its GPU use -- it refused LTX there from then on (owner's test 2026-12-08)
+                   "need_mb_apple": 18600, "slow_over_on": ("apple",),
+                   "note": {"apple": "24 GB Mac: 4 s at 512x512 ~4 min, 768x768 ~14 min"}},
+    "ltx-2.5-q2": {"label": "LTX-2.5 video (Q2)", "license": LTX_LICENSE,
+                   "description": "The same as unsloth's Q2 (9.5 GB) for cards with less memory; with sound",
+                   "tasks": ("video", "text_to_video", "image_to_video"), "need_mb": 11500, "need_mb_apple": 16500, "slow_over_on": ("apple",),
+                   "untried_on": ("nvidia", "apple")},
+    # Wan 2.2: lightx2v's 4-step distill -> Abiray's GGUF, all Apache-2.0. Picture -> video, no sound.
     "wan-2.2": {"label": "Wan 2.2 14B video (4 steps, Q4)", "license": "Apache-2.0",
                 "description": "Picture -> video: animates a start picture following the prompt, 5 s at 832x480 in "
                                "about 2 min on a 3090; no sound",
@@ -198,48 +324,212 @@ BUNDLES: Dict[str, Dict[str, Any]] = {
 }
 
 
-def files_of(bundle: str) -> List[BundleFile]:
-    return [f for f in FILES if f.bundle == bundle]
+def files_of(bundle: str) -> List[Any]:
+    """The bundle's files: BundleFile (one download) and AssembledFile (built here) alike -- both have dir, name,
+    size, sha256, target()."""
+    return [f for f in FILES if f.bundle == bundle] + [f for f in ASSEMBLED if f.bundle == bundle]
 
 
 def size_mb(bundle: str) -> int:
     return sum(f.size for f in files_of(bundle)) >> 20
 
 
+def _here(f: Any, root: str) -> bool:
+    """The file is there with its size -- or, for an assembled one, a file that serves instead of it."""
+    others = [(d, n, size) for d, n, size in getattr(f, "instead", ())]
+    for d, n, size in [(f.dir, f.name, f.size)] + others:
+        p = os.path.join(root, d, n)
+        if os.path.isfile(p) and os.path.getsize(p) == size:
+            return True
+    return False
+
+
 def present(bundle: str, root: str) -> bool:
     """Every file of the bundle is there with its size (also files that were already on disk, e.g. moved in by hand)."""
     fs = files_of(bundle)
-    return bool(fs) and all(os.path.isfile(f.target(root)) and os.path.getsize(f.target(root)) == f.size for f in fs)
+    return bool(fs) and all(_here(f, root) for f in fs)
 
 
-def download(bundle: str, root: str, progress: Optional[Callable[[int], None]] = None,
-             opener: Callable[[str], object] = None) -> None:
-    """Fetch the missing files of a bundle, each checked against its pinned sha256. Raises on any mismatch -- the
-    bad temp file is removed, nothing half-done is left under the real name."""
-    opener = opener or (lambda url: urllib.request.urlopen(urllib.request.Request(url, headers={"User-Agent": "image-serve"}), timeout=60))
-    for f in files_of(bundle):
-        dest = f.target(root)
-        if os.path.isfile(dest) and os.path.getsize(dest) == f.size:
-            if progress:
-                progress(f.size)
-            continue
-        os.makedirs(os.path.dirname(dest), exist_ok=True)
-        h = hashlib.sha256()
-        with opener(f.url) as r, tempfile.NamedTemporaryFile(dir=os.path.dirname(dest), delete=False, prefix=".part-") as out:
-            tmp = out.name
+def _default_opener(url: str, span: Optional[Tuple[int, int]] = None):
+    """GET `url`; with `span` (first, last byte -- inclusive) only those bytes, and the server must say 206."""
+    headers = {"User-Agent": "image-serve"}
+    if span:
+        headers["Range"] = f"bytes={span[0]}-{span[1]}"
+    r = urllib.request.urlopen(urllib.request.Request(url, headers=headers), timeout=60)
+    if span and getattr(r, "status", None) != 206:
+        r.close()
+        raise ValueError(f"{url}: the server ignored the byte range")
+    return r
+
+
+def _read(r, n: int, sink: Callable[[bytes], None]) -> None:
+    """Exactly n bytes from r into sink, in chunks; fewer = an error."""
+    left = n
+    while left:
+        chunk = r.read(min(left, 1 << 20))
+        if not chunk:
+            raise ValueError(f"the download ended {left} bytes early")
+        sink(chunk)
+        left -= len(chunk)
+
+
+MAX_HEADER = 100 << 20      # safetensors' own limit for the JSON header
+
+
+def _header(data: bytes, what: str) -> Dict[str, Any]:
+    try:
+        h = json.loads(data)
+    except ValueError:
+        raise ValueError(f"{what}: not a safetensors header")
+    if not isinstance(h, dict):
+        raise ValueError(f"{what}: not a safetensors header")
+    return h
+
+
+def _span(entry: Any, what: str) -> Tuple[int, int]:
+    off = entry.get("data_offsets") if isinstance(entry, dict) else None
+    if not (isinstance(off, list) and len(off) == 2 and all(isinstance(x, int) and not isinstance(x, bool) for x in off)
+            and 0 <= off[0] <= off[1]):
+        raise ValueError(f"{what}: no valid data_offsets")
+    return off[0], off[1]
+
+
+def _fetch(f: BundleFile, root: str, progress: Callable[[int], None], opener: Callable) -> None:
+    dest = f.target(root)
+    os.makedirs(os.path.dirname(dest), exist_ok=True)
+    h = hashlib.sha256()
+    out = tempfile.NamedTemporaryFile(dir=os.path.dirname(dest), delete=False, prefix=".part-")
+    try:
+        with opener(f.url) as r, out:
             while True:
                 chunk = r.read(1 << 20)
                 if not chunk:
                     break
                 out.write(chunk)
                 h.update(chunk)
-                if progress:
-                    progress(len(chunk))
+                progress(len(chunk))
         if h.hexdigest() != f.sha256:
-            os.unlink(tmp)
             raise ValueError(f"{f.name}: checksum mismatch -- not installed")
-        os.chmod(tmp, 0o644)
-        os.replace(tmp, dest)
+        os.chmod(out.name, 0o644)
+        os.replace(out.name, dest)
+    except BaseException:
+        out.close()
+        if os.path.exists(out.name):
+            os.unlink(out.name)
+        raise
+
+
+def _assemble(f: AssembledFile, root: str, progress: Callable[[int], None], opener: Callable) -> None:
+    """Build f (see AssembledFile) in a temp file next to its target; moved into place only when every part and the
+    whole matched their sha256."""
+    src, base = f.source.path.rsplit("/", 1)[-1], f.base.path.rsplit("/", 1)[-1]
+
+    def ranged(a: int, b: int, sink: Callable[[bytes], None]) -> None:
+        with opener(f.source.url, (a, b)) as r:
+            _read(r, b - a + 1, lambda c: (sink(c), progress(len(c))))
+
+    # 1. where the tensors lie in the remote file: its own header (8 bytes length, then JSON)
+    buf = bytearray()
+    ranged(0, 7, buf.extend)
+    n = struct.unpack("<Q", bytes(buf))[0]
+    if not 0 < n <= MAX_HEADER:
+        raise ValueError(f"{src}: not a safetensors file")
+    buf = bytearray()
+    ranged(8, 7 + n, buf.extend)
+    remote = _header(bytes(buf), src)
+    parts = []
+    for t in f.tensors:
+        e = remote.get(t.name)
+        if not isinstance(e, dict):
+            raise ValueError(f"{src}: has no tensor {t.name}")
+        a, b = _span(e, f"{src} {t.name}")
+        if b - a != t.size or not isinstance(e.get("dtype"), str) or not isinstance(e.get("shape"), list):
+            raise ValueError(f"{src}: {t.name} is not the pinned tensor")
+        parts.append((t, e["dtype"], e["shape"], 8 + n + a, 8 + n + b - 1))
+
+    dest = f.target(root)
+    os.makedirs(os.path.dirname(dest), exist_ok=True)
+    out = tempfile.NamedTemporaryFile(dir=os.path.dirname(dest), delete=False, prefix=".part-")
+    whole = hashlib.sha256()
+
+    def write(chunk: bytes) -> None:
+        out.write(chunk)
+        whole.update(chunk)
+    try:
+        with out:
+            # 2. the base file, whole: its header (extended) and its tensors' data
+            base_hash = hashlib.sha256()
+            with opener(f.base.url) as r:
+                def take(k: int) -> bytes:
+                    got = bytearray()
+                    _read(r, k, got.extend)
+                    base_hash.update(got)
+                    progress(k)
+                    return bytes(got)
+                bn = struct.unpack("<Q", take(8))[0]
+                if not 0 < bn <= MAX_HEADER:
+                    raise ValueError(f"{base}: not a safetensors file")
+                hdr = _header(take(bn), base)
+                meta = hdr.pop("__metadata__", None)
+                end = max((_span(v, f"{base} {k}")[1] for k, v in hdr.items()), default=0)
+                pos = end
+                for t, dtype, shape, _, _ in parts:
+                    if t.name in hdr:
+                        raise ValueError(f"{base}: already has {t.name}")
+                    hdr[t.name] = {"dtype": dtype, "shape": shape, "data_offsets": [pos, pos + t.size]}
+                    pos += t.size
+                if meta:
+                    hdr["__metadata__"] = meta
+                hb = json.dumps(hdr, separators=(",", ":")).encode()
+                hb += b" " * ((8 - len(hb) % 8) % 8)
+                write(struct.pack("<Q", len(hb)))
+                write(hb)
+                copied = 0
+                while True:                        # the rest streams; only the tensors' data goes into the output
+                    chunk = r.read(1 << 20)
+                    if not chunk:
+                        break
+                    base_hash.update(chunk)
+                    progress(len(chunk))
+                    if copied < end:
+                        piece = chunk[:end - copied]
+                        write(piece)
+                        copied += len(piece)
+            if copied < end or base_hash.hexdigest() != f.base.sha256:
+                raise ValueError(f"{base}: checksum mismatch -- not installed")
+            # 3. each tensor by its byte range, checked by its own sha256
+            for t, _, _, a, b in parts:
+                h = hashlib.sha256()
+                ranged(a, b, lambda c: (h.update(c), write(c)))
+                if h.hexdigest() != t.sha256:
+                    raise ValueError(f"{src}: {t.name} differs from the pinned one -- not installed")
+        if whole.hexdigest() != f.sha256:
+            raise ValueError(f"{f.name}: checksum mismatch after building -- not installed")
+        os.chmod(out.name, 0o644)
+        os.replace(out.name, dest)
+    except BaseException:
+        out.close()
+        if os.path.exists(out.name):
+            os.unlink(out.name)
+        raise
+
+
+def download(bundle: str, root: str, progress: Optional[Callable[[int], None]] = None,
+             opener: Callable[..., object] = None) -> None:
+    """Fetch the missing files of a bundle, each checked against its pinned sha256 (assembled ones: every part and
+    the result). Raises on any mismatch or error -- the temp file is removed, nothing half-done is left under the
+    real name. `opener(url)` / `opener(url, (first, last))` returns a readable context manager. `progress` gets every
+    downloaded byte (and a file's size when it is already here)."""
+    opener = opener or _default_opener
+    tick = progress or (lambda n: None)
+    for f in files_of(bundle):
+        if _here(f, root):
+            tick(f.size)
+            continue
+        if isinstance(f, AssembledFile):
+            _assemble(f, root, tick, opener)
+        else:
+            _fetch(f, root, tick, opener)
 
 
 def main(argv=None) -> int:

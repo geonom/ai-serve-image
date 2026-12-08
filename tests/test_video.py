@@ -1,6 +1,7 @@
 """Video (image_serve/video.py, 2026-11-13): catalog, request checks, the ComfyUI graphs (LTX one/two stages, Wan
 A14B, Wan 5B, LoRA wiring) and the job flow through the plugin's endpoints with a faked ComfyUI."""
 import asyncio
+import os
 import base64
 import time
 
@@ -27,6 +28,38 @@ def test_listing_marks_installed_models_and_their_loras(root, tmp_path):
     assert rows["ltx-2.5"]["prompt_guide"] == rows["ltx-2.5-q3"]["prompt_guide"] == "ltx-2"
     assert rows["wan-2.2"]["prompt_guide"] == rows["wan-2.2-5b"]["prompt_guide"] == "wan-2.2"
     assert not any(r["available"] for r in video.listing(str(tmp_path / "empty")))
+
+
+def test_ltx_takes_either_text_encoder_the_open_one_first(root):
+    # 2026-12-08: LTX-2.5's encoder can be built from open files (bundles.py) -- Lightricks' gated file still serves
+    te = os.path.join(root, "text_encoders")
+    os.rename(os.path.join(te, video.LTX_TE_OPEN), os.path.join(te, video.LTX_TE_GATED))   # only the gated one
+    q3 = video.resolve("ltx-2.5-q3")
+    assert video.available(q3, root)
+    g = video.workflow(video.parse_request({"prompt": "x", "model": "ltx-2.5-q3"}, root), None, "p")
+    assert g["clip"]["inputs"]["clip_name"] == video.LTX_TE_GATED
+    open(os.path.join(te, video.LTX_TE_OPEN), "wb").close()   # both: Lightricks' -- every LTX ran with it, the
+    g = video.workflow(video.parse_request({"prompt": "x", "model": "ltx-2.5-q3"}, root), None, "p")   # open one only Q3
+    assert g["clip"]["inputs"]["clip_name"] == video.LTX_TE_GATED
+    for name in video.LTX_ENCODERS:                                                        # neither: not available
+        os.unlink(os.path.join(te, name))
+    assert not video.available(q3, root)
+
+
+def test_ltx_gguf_sizes_and_the_default_where_only_the_download_is_here(tmp_path):
+    rows = {m.id: m for m in video.CATALOG}
+    assert [rows[i].files[0] for i in ("ltx-2.5-q4", "ltx-2.5-q3", "ltx-2.5-q2")] == [
+        ("unet", f"ltx-2.5-22b-distilled-UD-{q}_K_XL.gguf") for q in ("Q4", "Q3", "Q2")]
+    assert all(rows[i].audio and rows[i].family == "ltx-2.5" for i in ("ltx-2.5-q4", "ltx-2.5-q2"))
+    # a machine with only the one-click LTX-2.5 Q3 bundle: a request without a model gets it, the listing says so
+    for d, f in video.resolve("ltx-2.5-q3").files:
+        (tmp_path / d).mkdir(parents=True, exist_ok=True)
+        (tmp_path / d / f).write_bytes(b"x")
+    root = str(tmp_path)
+    assert video.parse_request({"prompt": "a cat", "resolution": "768x768"}, root).model.id == "ltx-2.5-q3"
+    listed = {r["id"]: r for r in video.listing(root)}
+    assert listed["ltx-2.5-q3"]["default"] and not listed["ltx-2.5"]["default"]
+    assert [r["id"] for r in video.listing(root) if r["available"]] == ["ltx-2.5-q3"]
 
 
 # ------------------------------------------------------------------ requests

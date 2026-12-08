@@ -15,6 +15,8 @@ back when idle. ComfyUI's own web interface is passed through as well.
 | MOSS-Image (int8 + 4- and 8-step turbo LoRAs) | text in images, long prompts, placing things where you draw boxes (`layout`) -- with an NVIDIA GPU | ~14.4 GB |
 | MOSS-Image (GGUF Q5 + the same LoRAs) | the same, for a Mac or a machine without NVIDIA | ~13.0 GB |
 | MOSS-Image bf16 main model | the full-precision variants (on top of MOSS-Image) | ~9.5 GB |
+| LTX-2.5 video (unsloth's GGUF UD-Q3_K_XL + open text encoder) | text or picture -> video with sound (voices, ambience) | ~27.2 GB |
+| LTX-2.5 video (the same as UD-Q4_K_XL / UD-Q2_K_XL; not tried yet) | the same with more / less memory | ~29.0 / ~24.8 GB |
 | Wan 2.2 14B video (lightx2v 4-step, GGUF Q4_K_M) | picture -> video, no sound | ~24.5 GB |
 | Wan 2.2 14B video (the same as Q3_K_M) | the same with less memory | ~19.9 GB |
 
@@ -23,8 +25,10 @@ Only one of the two MOSS-Image downloads is offered: int8 with an NVIDIA GPU (fa
 `leejet/MOSS-Image-SFT-GGUF`); ComfyUI-GGUF learns it from `patches/comfyui-gguf-moss-image.patch`, applied by
 `setup.sh` or by the download itself.
 
-All are Apache-2.0. Each file is pinned by Hugging Face repo, size and sha256 (`image_serve/bundles.py`) and
-checked while downloading.
+All image and Wan models are Apache-2.0; LTX-2.5 is under the LTX-2 Community License (free, also commercially, below
+USD 10 million annual revenue). Each file is pinned by Hugging Face repo, size and sha256 (`image_serve/bundles.py`) and
+checked while downloading. LTX's text encoder is built during the download from two open files (see [Video](#video));
+the three LTX downloads share it, the VAEs and the upscaler, so a second one only adds its model file.
 
 The download list says for each model what it is for (`tasks`: `image`, `edit`, `video`, `cutout`, `sfx`, `music`...),
 whether it fits this machine (the largest NVIDIA card's memory, the share of a Mac's memory its GPU may use, or the RAM
@@ -77,26 +81,30 @@ Python) or remove `COMFYUI_DIR` to let image-serve use its own.
 
 ## Video
 
-Wan 2.2 (`wan-2.2`, `wan-2.2-q3`: picture -> video) is among the downloads. LTX-2.5 (text or picture -> video with
-sound) is not: its int8 text encoder is only in Lightricks' gated repository. Its files and the smaller Wan 2.2 5B go
-by hand into ComfyUI's model folders (`diffusion_models/`, `unet/`, `text_encoders/`, `vae/`, `latent_upscale_models/`),
-with the names `image_serve/video.py` lists per model. The catalog marks a model `available` once all its files are
-there. (Wan 2.2 5B Turbo: its authors publish the distillation under CC BY-NC-SA 4.0 -- non-commercial.)
+LTX-2.5 (`ltx-2.5-q3`, `-q4`, `-q2`: text or picture -> video with sound) and Wan 2.2 (`wan-2.2`, `wan-2.2-q3`:
+picture -> video) are among the downloads -- one click, no Hugging Face account or token.
 
-**LTX-2.5 needs a Hugging Face account with its licence accepted.** Some of its files (the int8 text encoder among
-them) come from `Lightricks/LTX-2.5`, and that repository is gated: sign in on Hugging Face, accept the LTX-2
-Community License on the repository's page, create a token and download with it:
+**LTX-2.5's text encoder is assembled from open files.** LTX needs Gemma 4 12B with LTX's text projection in one
+file; Lightricks publish that only in their gated repository. The download builds the same thing from two ungated
+ones: Comfy-Org's `gemma4_12b_int8_convrot.safetensors` (`Comfy-Org/gemma-4`, Apache-2.0, 12.1 GB, fetched whole)
+plus the four `text_embedding_projection.*` tensors (2.3 GB) read by byte range out of unsloth's 26 GB bf16 encoder
+(`unsloth/LTX-2.5-GGUF`, LTX-2 Community License) -- the safetensors header says where each tensor lies, so only
+those bytes are fetched. Each part is checked by its own sha256 and the finished file
+(`text_encoders/gemma4-12b-with-proj-ltx-2.5-open-int8-convrot.safetensors`, 14.4 GB) by its sha256; a mismatch
+keeps nothing. The four projection tensors are byte-identical to those in Lightricks' gated int8 encoder. Measured on
+an RTX 3090: LTX-2.5 Q3 with it, 5 s at 1024x576 with sound in 80 s, the spoken sentence word for word. The video
+models (unsloth's distilled GGUFs), VAEs and latent upscaler come from `unsloth/LTX-2.5-GGUF` (pinned commit).
 
-```bash
-export HF_TOKEN=<your token>
-hf download Lightricks/LTX-2.5 <file> --local-dir <ComfyUI models>/<folder>
-# or curl -- with -f, so a refusal stops it instead of saving the error page under the model's name:
-curl -fL -H "Authorization: Bearer $HF_TOKEN" -o <file> https://huggingface.co/Lightricks/LTX-2.5/resolve/main/<file>
-```
+**Lightricks' own files with a token** stay an alternative -- needed for `ltx-2.5`, their int8 transformer (21.5 GB,
+~20 s for 4 s on a 24 GB NVIDIA card, ~2.6x faster per step than GGUF); their gated encoder works for every LTX model
+too (when both encoders are there, Lightricks' is used -- every LTX model ran with it). Step by step, which files for which machine, the Mac's
+folder: [docs/ltx.md](docs/ltx.md). With a token, use `hf download` or `curl -f` -- without `-f`, a refused download
+saves the error page under the model's name (a few KB instead of gigabytes) and ComfyUI fails later with a confusing
+error.
 
-Without a token, or before the licence is accepted, a plain `curl -L` gets an error page and saves it under the
-file's name -- a few KB instead of gigabytes, and ComfyUI fails later with a confusing error. Check the sizes after
-downloading.
+Wan 2.2 5B Turbo goes by hand into `unet/` + `vae/` with the names `image_serve/video.py` lists (its authors publish
+the distillation under CC BY-NC-SA 4.0 -- non-commercial). The catalog marks a model `available` once all its files
+are there.
 
 **On a Mac with up to 24 GB** ComfyUI runs video jobs with `--disable-smart-memory`, so LTX's text encoder is freed
 before the main model runs (kept together they pushed a 24 GB Mac into swap); for pictures it stays off. ComfyUI is
@@ -160,7 +168,9 @@ Cheesecake for Christmas, everything's alright
 
 Fresh setup with ComfyUI v0.42.4 and CUDA 13: Z-Image, Qwen-Image 2.1, editing, style transfer, MOSS with and
 without `layout` (int8, bf16 and the GGUF), a real bundle file downloaded and checked. ERNIE, sound effects, music and
-video (LTX-2.5, Wan 2.2) run on the developer's machine, but weren't part of the fresh-setup test. MOSS's GGUF also
+video (LTX-2.5, Wan 2.2) run on the developer's machine, but weren't part of the fresh-setup test. LTX's open text
+encoder: built once by hand and run (LTX-2.5 Q3, RTX 3090); the download's assembly code reproduced that file's sha256
+from the same parts -- a whole LTX download through the plugin has not run yet. MOSS's GGUF also
 ran on a Linux CPU without CUDA (one picture in ~4 min at 256 px, 1 step; the int8 file didn't finish one step in 20
 min). AMD: not tried.
 
@@ -175,7 +185,7 @@ Measured on an M5 Pro with 24 GB, from a fresh copy:
 | BiRefNet cut-out | 9–12 s | |
 | MOSS-Image (GGUF Q5), turbo-4, 1024×1024 | 26 s (71 s with loading); German text with umlauts right, `layout` kept its boxes | ~11.4 GB, of it the 7.3 GB text encoder |
 | Sound effect (Stable Audio 3), 4 s | 5 s | ~3.3 GB |
-| Video (LTX-2.5 Q3), 4 s with sound | 512×512: ~4 min; 768×768: 14 min (past Metal's 16 GB limit, swaps) | ~19.5 GB at 512×512 |
+| Video (LTX-2.5 Q3, Lightricks' encoder -- the open one is not tried on a Mac yet), 4 s with sound | 512×512: ~4 min; 768×768: 14 min (past Metal's 16 GB limit, swaps) | ~19.5 GB at 512×512 |
 
 - Not on a Mac: Qwen-Image-Edit (its fp8 text encoder is made for CUDA).
 - ComfyUI starts with `--fp32-vae` there: Stable Audio 3's audio VAE gave only noise in bf16 on Metal. Pictures

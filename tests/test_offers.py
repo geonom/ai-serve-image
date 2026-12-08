@@ -23,7 +23,8 @@ def test_every_bundle_says_what_it_is_for_and_what_it_needs():
 def test_a_24_gb_nvidia_card_gets_one_pick_per_task_never_everything():
     d = _by(Machine("nvidia", 24 * GB))
     assert all(x["fits"] for b, x in d.items() if b != "moss-gguf")      # the Mac MOSS: not for NVIDIA
-    assert _suggested(d) == {"z-image-turbo", "qwen-edit-2511", "birefnet", "sa3-sfx", "ace-step", "wan-2.2"}
+    # video: LTX-2.5 Q3 (text or picture, with sound; ran here) -- not Q4 (fits, never run) nor Wan on top
+    assert _suggested(d) == {"z-image-turbo", "qwen-edit-2511", "birefnet", "sa3-sfx", "ace-step", "ltx-2.5-q3"}
     assert d["z-image-turbo"]["why"].startswith("fits in 24 GB on the GPU")
     assert d["moss-bf16"]["suggested"] is False and "add-on" in d["moss-bf16"]["why"]
 
@@ -74,7 +75,7 @@ def test_unknown_memory_keeps_the_defaults():
     d = _by(Machine("nvidia", None))
     assert d["z-image-turbo"]["fits"] is None and d["wan-2.2"]["fits"] is None
     assert d["moss-gguf"]["fits"] is False                                # the platform is still known
-    assert {"z-image-turbo", "wan-2.2"} <= _suggested(d)
+    assert {"z-image-turbo", "ltx-2.5-q3"} <= _suggested(d)
 
 
 def test_why_is_short():
@@ -95,3 +96,33 @@ def test_what_was_never_tried_on_this_kind_of_machine_is_offered_but_not_ticked(
     d = _by(Machine("apple", 16 * GB))
     assert d["wan-2.2"]["fits"] is True and not d["wan-2.2"]["suggested"] and not d["wan-2.2-q3"]["suggested"]
     assert "not tried on a Mac" in d["wan-2.2"]["why"]
+
+
+def test_ltx_video_q3_is_the_pick_where_it_ran_q4_and_q2_are_offered_untried():
+    d = _by(Machine("nvidia", 16 * GB))                                 # the 4060 Ti: Q3 ran there
+    assert d["ltx-2.5-q3"]["suggested"] and not d["ltx-2.5-q4"]["suggested"]
+    assert d["ltx-2.5-q4"]["fits"] is True and "not tried on an NVIDIA GPU" in d["ltx-2.5-q4"]["why"]
+    assert d["ltx-2.5-q3"]["tasks"] == ["video", "text_to_video", "image_to_video"]
+    d = _by(Machine("nvidia", 12 * GB))                                 # too small for Q3; Q2 never ran -> Wan
+    assert d["ltx-2.5-q3"]["fits"] is False and d["ltx-2.5-q2"]["fits"] is True and not d["ltx-2.5-q2"]["suggested"]
+    assert d["wan-2.2"]["suggested"]
+
+
+def test_the_ltx_bundle_already_here_covers_video():
+    d = _by(Machine("nvidia", 24 * GB), installed={"wan-2.2-q3"})
+    assert d["wan-2.2-q3"]["suggested"] and not d["ltx-2.5-q3"]["suggested"]   # nothing new to download
+
+
+def test_ltx_doesnt_fit_a_24_gb_mac_but_a_larger_one():
+    # owner's Mac test 2026-12-08: the GPU manager learned LTX Q3's peak on a 24 GB Mac at ~18.5 GB (encoder and
+    # model); that Mac lets its GPU use ~16 GB, so LTX was refused there from then on -- it must say so, not tick it
+    d = _by(Machine("apple", 16 * GB))
+    # owner: "eine Einstellungssache -- LTX würde laufen, aber halt lange brauchen": past the GPU's share a Mac swaps,
+    # it doesn't fail -- offered as slow, with the measured time, never ticked
+    for b in ("ltx-2.5-q4", "ltx-2.5-q3", "ltx-2.5-q2"):
+        assert d[b]["fits"] is True and not d[b]["suggested"], b
+    assert "slow" in d["ltx-2.5-q3"]["why"] and "~18 GB" in d["ltx-2.5-q3"]["why"] and "4 min" in d["ltx-2.5-q3"]["why"]
+    assert not any(d[b]["suggested"] for b in d if "video" in d[b]["tasks"] and "ltx" in b)
+    big = _by(Machine("apple", 36 * GB))                                  # a 48 GB Mac: three quarters
+    assert big["ltx-2.5-q3"]["fits"] is True
+    assert _by(Machine("nvidia", 16 * GB))["ltx-2.5-q3"]["fits"] is True  # a 16 GB card ran it

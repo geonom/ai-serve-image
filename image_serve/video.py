@@ -7,7 +7,10 @@ Models (all distilled / few-step variants; files in COMFYUI_MODELS_ROOT):
                   for GGUF Q5 on the 3090) + their int8 Gemma 4 12B text encoder: text -> video WITH sound, 24 fps,
                   8 steps. TWO_STAGE sizes render at half size and double with the latent upscaler (Lightricks'
                   two-stage graph). LTX-2 Community License (free below $10M revenue).
-- `ltx-2.5-q3`    the same as unsloth's dynamic UD-Q3_K_XL (12 GB) -- meant for 16 GB cards.
+- `ltx-2.5-q4` / `ltx-2.5-q3` / `ltx-2.5-q2`  the same as unsloth's dynamic UD-Q4/Q3/Q2_K_XL GGUFs (14 / 12 / 9.5 GB);
+                  Q3 runs on 16 GB cards, Q4 and Q2 not tried yet. Every LTX model takes either text encoder
+                  (LTX_ENCODERS): the open one built from open files (bundles.py, a one-click download) or Lightricks'
+                  gated int8 file (token route, docs/ltx.md); Lightricks' when both are here (every LTX ran with it).
 - `wan-2.2`       Wan 2.2 I2V A14B with the lightx2v 4-step merge (high + low noise experts), GGUF Q4_K_M: picture ->
                   video, 16 fps, no sound. Apache 2.0.
 - `wan-2.2-q3`    the same as Q3_K_M (both experts fit the 3090 at once -- measured to see whether that saves the swap).
@@ -83,6 +86,27 @@ class Family:
 
 FAMILIES: Dict[str, Family] = {}
 
+# LTX-2.5's text encoder: either file does (byte-identical projection; Gemma 4 12B int8 convrot both) -- the first one
+# here wins. The catalog rows name the first; installed_files() swaps in what is on disk.
+LTX_TE_OPEN = "gemma4-12b-with-proj-ltx-2.5-open-int8-convrot.safetensors"
+LTX_TE_GATED = "gemma4-12b-with-proj-ltx-2.5-comfy-int8-convrot.safetensors"
+# Lightricks' file first when both are here: every LTX model ran with it; the open one (built by the one-click
+# download) has run with Q3 only so far (owner's decision 2026-12-08: no silent switch to an untried pairing)
+LTX_ENCODERS = (LTX_TE_GATED, LTX_TE_OPEN)
+EITHER: Dict[str, Tuple[str, ...]] = {LTX_TE_OPEN: LTX_ENCODERS}
+_LTX_TE = ("text_encoders", LTX_TE_OPEN)
+_LTX_VAES = (("vae", "ltx-2.5-video-vae-conv-bf16.safetensors"), ("vae", "ltx-2.5-audio-vae-bf16.safetensors"))
+_LTX_RES = ("1024x576", "576x1024", "768x768", "960x544", "544x960", "1280x704", "704x1280", "512x512")
+_LTX_LICENSE = "LTX-2 Community License (free below $10M annual revenue)"
+
+
+def _ltx_gguf(id_: str, quant: str, gb: str, note: str) -> "VideoModel":
+    return VideoModel(id_, f"LTX-2.5 (distilled, {quant.split('-')[0]})", "ltx-2.5", ("text_to_video", "image_to_video"),
+                      (("unet", f"ltx-2.5-22b-distilled-UD-{quant.split('-')[1]}.gguf"), _LTX_TE, *_LTX_VAES),
+                      f"LTX-2.5 as unsloth's dynamic {quant.split('-')[0]} ({gb}): {note}", _LTX_LICENSE, 24, 2, 8, 4,
+                      _LTX_RES, audio=True, default_steps=8)
+
+
 _WAN_TE = ("text_encoders", "umt5_xxl_fp8_e4m3fn_scaled.safetensors")
 _WAN_RES = ("832x480", "480x832", "640x640")
 _WAN_DESC = "Picture -> video: animates a start picture following the prompt; no sound."
@@ -90,21 +114,13 @@ _WAN_DESC = "Picture -> video: animates a start picture following the prompt; no
 CATALOG: Tuple[VideoModel, ...] = (
     VideoModel("ltx-2.5", "LTX-2.5 (distilled, int8)", "ltx-2.5", ("text_to_video", "image_to_video"),
                (("diffusion_models", "ltx-2.5-22b-distilled-transformer-comfy-int8-convrot.safetensors"),
-                ("text_encoders", "gemma4-12b-with-proj-ltx-2.5-comfy-int8-convrot.safetensors"),
-                ("vae", "ltx-2.5-video-vae-conv-bf16.safetensors"), ("vae", "ltx-2.5-audio-vae-bf16.safetensors")),
+                _LTX_TE, *_LTX_VAES),
                "Text or picture -> video with matching sound (voices, ambience). Fast: ~20 s for 4 s at 1024x576 on a 3090 "
                "(Lightricks' int8 file, 21.5 GB -- needs a 24 GB card).",
-               "LTX-2 Community License (free below $10M annual revenue)", 24, 2, 8, 4,
-               ("1024x576", "576x1024", "768x768", "960x544", "544x960", "1280x704", "704x1280", "512x512"), audio=True,
-               default_steps=8),
-    VideoModel("ltx-2.5-q3", "LTX-2.5 (distilled, Q3)", "ltx-2.5", ("text_to_video", "image_to_video"),
-               (("unet", "ltx-2.5-22b-distilled-UD-Q3_K_XL.gguf"),
-                ("text_encoders", "gemma4-12b-with-proj-ltx-2.5-comfy-int8-convrot.safetensors"),
-                ("vae", "ltx-2.5-video-vae-conv-bf16.safetensors"), ("vae", "ltx-2.5-audio-vae-bf16.safetensors")),
-               "LTX-2.5 as unsloth's dynamic Q3 (12 GB): for 16 GB cards (~65 s for 4 s on a 4060 Ti).",
-               "LTX-2 Community License (free below $10M annual revenue)", 24, 2, 8, 4,
-               ("1024x576", "576x1024", "768x768", "960x544", "544x960", "1280x704", "704x1280", "512x512"), audio=True,
-               default_steps=8),
+               _LTX_LICENSE, 24, 2, 8, 4, _LTX_RES, audio=True, default_steps=8),
+    _ltx_gguf("ltx-2.5-q4", "Q4-Q4_K_XL", "14 GB", "not tried yet; meant for 16-24 GB cards."),
+    _ltx_gguf("ltx-2.5-q3", "Q3-Q3_K_XL", "12 GB", "for 16 GB cards (~65 s for 4 s on a 4060 Ti)."),
+    _ltx_gguf("ltx-2.5-q2", "Q2-Q2_K_XL", "9.5 GB", "not tried yet; for cards with less memory."),
     VideoModel("wan-2.2", "Wan 2.2 14B (4 steps, Q4)", "wan-2.2", ("image_to_video",),
                (("unet", "wan2.2_i2v_A14b_high_noise_lightx2v_4step_720p_260412-Q4_K_M.gguf"),
                 ("unet", "wan2.2_i2v_A14b_low_noise_lightx2v_4step_720p_260412-Q4_K_M.gguf"),
@@ -132,8 +148,24 @@ def resolve(name: Optional[str]) -> Optional[VideoModel]:
     return next((m for m in CATALOG if m.id == key), None)
 
 
+def installed_files(m: VideoModel, models_root: str) -> Tuple[Tuple[str, str], ...]:
+    """m.files with each file that has alternatives (EITHER) replaced by the first one on disk (unchanged if none)."""
+    def pick(d: str, f: str) -> Tuple[str, str]:
+        return next(((d, x) for x in EITHER.get(f, ()) if os.path.isfile(os.path.join(models_root, d, x))), (d, f))
+    return tuple(pick(d, f) for d, f in m.files)
+
+
 def available(m: VideoModel, models_root: str) -> bool:
-    return all(os.path.isfile(os.path.join(models_root, d, f)) for d, f in m.files)
+    return all(os.path.isfile(os.path.join(models_root, d, f)) for d, f in installed_files(m, models_root))
+
+
+def default_for(task: str, models_root: str) -> VideoModel:
+    """The model a request without one gets: DEFAULTS' model when it is here, else the first in CATALOG's order that
+    does the task and is here (e.g. only the one-click LTX-2.5 Q3), else DEFAULTS' (its "not installed" then names it)."""
+    first = resolve(DEFAULTS[task])
+    if available(first, models_root):
+        return first
+    return next((m for m in CATALOG if task in m.tasks and available(m, models_root)), first)
 
 
 def loras(m: VideoModel, models_root: str) -> List[str]:
@@ -159,6 +191,7 @@ PROMPT_GUIDES = {"ltx-2.5": "ltx-2", "wan-2.2": "wan-2.2", "wan-2.2-5b": "wan-2.
 
 def listing(models_root: str, sage: bool = False) -> List[Dict[str, Any]]:
     """`sage`: SageAttention can be used here -- then each row says its default (true/false), else null."""
+    defaults = {default_for(t, models_root).id for t in TASKS}
     return [{"id": m.id, "label": m.label, "description": m.description, "tasks": list(m.tasks),
              "max_seconds": m.max_seconds, "min_seconds": m.min_seconds, "default_seconds": m.default_seconds,
              "resolutions": list(m.resolutions), "fps": m.fps, "audio": m.audio, "license": m.license,
@@ -166,7 +199,7 @@ def listing(models_root: str, sage: bool = False) -> List[Dict[str, Any]]:
              "sage_attention": m.sage_default if sage else None,
              "prompt_guide": PROMPT_GUIDES.get(m.family),
              "steps": {"default": m.default_steps, "min": MIN_STEPS, "max": MAX_STEPS, "adjustable": True},
-             "default": m.id in DEFAULTS.values()} for m in CATALOG]
+             "default": m.id in defaults} for m in CATALOG]
 
 
 # ------------------------------------------------------------------ requests
@@ -189,6 +222,11 @@ class VideoRequest:
     lora_strength: float = 1.0
     sage: bool = False
     steps: int = 4
+    files: Optional[Tuple[Tuple[str, str], ...]] = None   # the model's files on disk (installed_files); None = model.files
+
+    @property
+    def use_files(self) -> Tuple[Tuple[str, str], ...]:
+        return self.files or self.model.files
 
     @property
     def frames(self) -> int:
@@ -246,7 +284,7 @@ def parse_request(body: Any, models_root: str) -> VideoRequest:
         if model is None:
             raise VideoError(f"unknown video model {body.get('model')!r} -- {', '.join(m.id for m in CATALOG)}")
     else:
-        model = resolve(DEFAULTS[task or ("image_to_video" if body.get("image_base64") else "text_to_video")])
+        model = default_for(task or ("image_to_video" if body.get("image_base64") else "text_to_video"), models_root)
     if task is not None and task not in model.tasks:
         raise VideoError(f"{model.label} does {' / '.join(model.tasks)}, not {task}")
     prompt = body.get("prompt")
@@ -290,7 +328,7 @@ def parse_request(body: Any, models_root: str) -> VideoRequest:
                         int(seed) if seed is not None else random.randint(1, 2 ** 31),
                         negative.strip() if isinstance(negative, str) and negative.strip() else NEGATIVE,
                         image, lora, 1.0 if strength is None else strength, sage,
-                        model.default_steps if steps is None else steps)
+                        model.default_steps if steps is None else steps, installed_files(model, models_root))
 
 
 # ------------------------------------------------------------------ workflows (ComfyUI API form)
@@ -335,7 +373,7 @@ def _save(images: List[Any], fps: int, prefix: str, audio: Optional[List[Any]] =
 
 
 def ltx_workflow(r: VideoRequest, prefix: str, sage: bool = False, image_name: Optional[str] = None) -> Dict[str, Any]:
-    unet, te, vvae, avae = (f for _, f in r.model.files)
+    unet, te, vvae, avae = (f for _, f in r.use_files)
     upscale = f"{r.width}x{r.height}" in TWO_STAGE
     w, h = (r.width // 2, r.height // 2) if upscale else (r.width, r.height)
     frames, fps = r.frames, r.model.fps
@@ -409,7 +447,7 @@ def ltx_workflow(r: VideoRequest, prefix: str, sage: bool = False, image_name: O
 def wan_workflow(r: VideoRequest, image_name: str, prefix: str, sage: bool = False) -> Dict[str, Any]:
     """Wan 2.2 A14B: the high-noise expert does the first half of the steps, the low-noise expert the rest
     (lightx2v merge: cfg 1; 4 steps by default)."""
-    high, low, te, vae = (f for _, f in r.model.files)
+    high, low, te, vae = (f for _, f in r.use_files)
     g: Dict[str, Any] = {
         "hi": _loader(high), "lo": _loader(low),
         "clip": {"class_type": "CLIPLoader", "inputs": {"clip_name": te, "type": "wan", "device": "default"}},
@@ -449,7 +487,7 @@ def wan_workflow(r: VideoRequest, image_name: str, prefix: str, sage: bool = Fal
 
 def wan5b_workflow(r: VideoRequest, image_name: str, prefix: str, sage: bool = False) -> Dict[str, Any]:
     """Wan 2.2 TI2V 5B Turbo: one model, 4 steps by default, cfg 1 (the template's 20 steps / cfg 5 are for the base model)."""
-    unet, te, vae = (f for _, f in r.model.files)
+    unet, te, vae = (f for _, f in r.use_files)
     model = ["unet", 0]
     g: Dict[str, Any] = {
         "unet": _loader(unet),

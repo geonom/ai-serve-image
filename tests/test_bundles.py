@@ -2,6 +2,7 @@
 nothing kept on a mismatch; only a known bundle id starts a download, once."""
 import hashlib
 import io
+import os
 import time
 
 import pytest
@@ -13,7 +14,14 @@ from image_serve import bundles
 def test_every_model_bundle_is_pinned():
     for b in bundles.BUNDLES:
         fs = bundles.files_of(b)
-        assert fs and all(len(f.sha256) == 64 and f.size > 0 and f.url.startswith("https://huggingface.co/") for f in fs)
+        assert fs
+        for f in fs:
+            assert len(f.sha256) == 64 and f.size > 0
+            parts = [f.base, f.source] if isinstance(f, bundles.AssembledFile) else [f]
+            assert all(p.url.startswith("https://huggingface.co/") for p in parts)
+            if isinstance(f, bundles.AssembledFile):
+                assert f.tensors and all(len(t.sha256) == 64 and t.size > 0 for t in f.tensors)
+                assert len(f.base.rev) == 40 and len(f.source.rev) == 40           # pinned commits
     assert bundles.size_mb("z-image-turbo") > 9000            # model + text encoder + VAE
 
 
@@ -81,11 +89,26 @@ def test_install_items_say_what_they_are_for_and_what_is_suggested_here(monkeypa
 
 
 def test_video_bundles_are_the_catalogs_files():
-    # a downloaded bundle must make its catalog row available: same folders and names as video.CATALOG
+    # a downloaded bundle must make its catalog row available: same folders and names as video.CATALOG (LTX: plus
+    # the latent upscaler its 2-stage sizes use)
     from image_serve import video
-    for m in ("wan-2.2", "wan-2.2-q3"):
+    for m in ("wan-2.2", "wan-2.2-q3", "ltx-2.5-q4", "ltx-2.5-q3", "ltx-2.5-q2"):
         row = video.resolve(m)
-        assert {(f.dir, f.name) for f in bundles.files_of(m)} == set(row.files)
+        extra = {("latent_upscale_models", video.UPSCALER)} if m.startswith("ltx") else set()
+        assert {(f.dir, f.name) for f in bundles.files_of(m)} == set(row.files) | extra
+    # the gated encoder serves instead of the open one, and the catalog accepts it
+    enc = next(f for f in bundles.files_of("ltx-2.5-q3") if isinstance(f, bundles.AssembledFile))
+    assert enc.name == video.LTX_TE_OPEN and [n for _, n, _ in enc.instead] == [video.LTX_TE_GATED]
+
+
+def test_ltx_bundles_bring_the_open_encoder_and_say_their_licence():
+    for b in ("ltx-2.5-q4", "ltx-2.5-q3", "ltx-2.5-q2"):
+        info = bundles.BUNDLES[b]
+        assert info["tasks"] == ("video", "text_to_video", "image_to_video")
+        assert len(info["license"]) <= 60 and "$10M" in info["license"]      # the gateway cuts at 60
+        assert len(info["description"]) <= 300
+    # GiB: the encoder (14.4 GB) + VAEs + upscaler (2.8 GB) + the GGUF (14 / 12 / 9.5 GB)
+    assert [bundles.size_mb(b) // 1024 for b in ("ltx-2.5-q4", "ltx-2.5-q3", "ltx-2.5-q2")] == [29, 27, 24]
 
 
 def test_without_comfyui_it_is_offered_and_models_wait_for_it(monkeypatch):
@@ -138,3 +161,193 @@ def test_into_a_log_the_progress_shows_every_few_seconds_not_every_ten_percent(m
     lines = [l for l in capsys.readouterr().out.splitlines() if "/ 9285 MB" in l]
     assert 10 <= len(lines) <= 25                                       # about every 3 s, not 60 and not 1
     assert lines[-1].strip().endswith("60 / 9285 MB")                   # the last count is there
+
+
+# ------------------------------------------------------------------ assembled files (LTX-2.5's open text encoder)
+
+import json
+import struct
+
+
+def _safetensors(tensors, meta=None) -> bytes:
+    """A small safetensors file: {name: bytes} in that order (dtype U8, shape [len])."""
+    hdr, pos = {}, 0
+    for name, data in tensors.items():
+        hdr[name] = {"dtype": "U8", "shape": [len(data)], "data_offsets": [pos, pos + len(data)]}
+        pos += len(data)
+    if meta:
+        hdr["__metadata__"] = meta
+    hb = json.dumps(hdr).encode()
+    return struct.pack("<Q", len(hb)) + hb + b"".join(tensors.values())
+
+
+BASE = _safetensors({"model.a": b"A" * 100, "model.b": b"B" * 37}, meta={"format": "pt"})
+REMOTE = _safetensors({"model.a": b"a" * 5000, "proj.bias": b"\x01" * 64, "model.z": b"z" * 3000,
+                       "proj.weight": b"\x02" * 999})
+
+
+def _expected() -> bytes:
+    """What the result must be, written out by hand: the base's entries, the two tensors after its last one, then
+    the metadata; compact JSON padded to 8 bytes; the base's data, then the tensors'."""
+    hdr = {"model.a": {"dtype": "U8", "shape": [100], "data_offsets": [0, 100]},
+           "model.b": {"dtype": "U8", "shape": [37], "data_offsets": [100, 137]},
+           "proj.bias": {"dtype": "U8", "shape": [64], "data_offsets": [137, 201]},
+           "proj.weight": {"dtype": "U8", "shape": [999], "data_offsets": [201, 1200]},
+           "__metadata__": {"format": "pt"}}
+    hb = json.dumps(hdr, separators=(",", ":")).encode()
+    hb += b" " * ((8 - len(hb) % 8) % 8)
+    return struct.pack("<Q", len(hb)) + hb + b"A" * 100 + b"B" * 37 + b"\x01" * 64 + b"\x02" * 999
+
+
+def _sha(b: bytes) -> str:
+    return hashlib.sha256(b).hexdigest()
+
+
+def _assembled(**change):
+    f = dict(bundle="t", dir="text_encoders", name="enc.safetensors", size=len(_expected()), sha256=_sha(_expected()),
+             base=bundles.BundleFile("t", "o/base", "base.safetensors", "", "", len(BASE), _sha(BASE), rev="b" * 40),
+             source=bundles.Remote("o/remote", "dir/remote.safetensors", "r" * 40),
+             tensors=(bundles.Tensor("proj.bias", 64, _sha(b"\x01" * 64)),
+                      bundles.Tensor("proj.weight", 999, _sha(b"\x02" * 999))),
+             instead=(("text_encoders", "gated.safetensors", 4),))
+    f.update(change)
+    return bundles.AssembledFile(**f)
+
+
+class _Server:
+    """Fake Hugging Face: whole files and byte ranges (inclusive, like HTTP Range); records what was asked."""
+
+    def __init__(self, files):
+        self.files, self.asked = files, []
+
+    def __call__(self, url, span=None):
+        self.asked.append((url.rsplit("/", 1)[-1], span))
+        data = self.files[url]
+        if span:
+            data = data[span[0]:span[1] + 1]
+
+        class R(io.BytesIO):
+            def __enter__(self): return self
+            def __exit__(self, *a): self.close()
+        return R(data)
+
+
+def _server(f, base=BASE, remote=REMOTE):
+    return _Server({f.base.url: base, f.source.url: remote})
+
+
+def _install(monkeypatch, f):
+    monkeypatch.setattr(bundles, "FILES", ())
+    monkeypatch.setattr(bundles, "ASSEMBLED", (f,))
+
+
+def test_an_assembled_file_is_built_from_the_base_and_ranges_of_the_remote_file(tmp_path, monkeypatch):
+    f = _assembled()
+    _install(monkeypatch, f)
+    srv, got = _server(f), []
+    bundles.download("t", str(tmp_path), got.append, opener=srv)
+    assert (tmp_path / "text_encoders" / "enc.safetensors").read_bytes() == _expected()
+    assert os.listdir(tmp_path / "text_encoders") == ["enc.safetensors"]
+    # the remote file is never fetched whole: its header (length, JSON), then exactly each tensor's bytes
+    n = struct.unpack("<Q", REMOTE[:8])[0]
+    hdr = json.loads(REMOTE[8:8 + n])
+    spans = [s for name, s in srv.asked if name == "remote.safetensors"]
+    assert spans == [(0, 7), (8, 7 + n)] + [(8 + n + hdr[t]["data_offsets"][0], 8 + n + hdr[t]["data_offsets"][1] - 1)
+                                             for t in ("proj.bias", "proj.weight")]
+    assert ("base.safetensors", None) in srv.asked
+    assert sum(got) == 8 + n + len(BASE) + 64 + 999                      # every downloaded byte counted
+    assert bundles._here(f, str(tmp_path))
+
+
+def test_a_wrong_tensor_is_refused_and_nothing_is_left(tmp_path, monkeypatch):
+    f = _assembled()
+    _install(monkeypatch, f)
+    forged = REMOTE.replace(b"\x02" * 999, b"\x03" * 999)               # same size, other bytes
+    with pytest.raises(ValueError, match="proj.weight differs"):
+        bundles.download("t", str(tmp_path), opener=_server(f, remote=forged))
+    assert os.listdir(tmp_path / "text_encoders") == []
+
+
+def test_a_tensor_of_another_size_or_a_missing_one_is_refused_before_anything_is_written(tmp_path, monkeypatch):
+    for tensors, msg in (((bundles.Tensor("proj.bias", 65, "0" * 64),), "not the pinned tensor"),
+                         ((bundles.Tensor("proj.gone", 64, "0" * 64),), "has no tensor proj.gone")):
+        f = _assembled(tensors=tensors)
+        _install(monkeypatch, f)
+        srv = _server(f)
+        with pytest.raises(ValueError, match=msg):
+            bundles.download("t", str(tmp_path), opener=srv)
+        assert all(name == "remote.safetensors" for name, _ in srv.asked)   # the 12 GB base never started
+        assert not (tmp_path / "text_encoders").exists() or os.listdir(tmp_path / "text_encoders") == []
+
+
+def test_a_wrong_base_file_is_refused(tmp_path, monkeypatch):
+    f = _assembled()
+    _install(monkeypatch, f)
+    other = _safetensors({"model.a": b"X" * 100, "model.b": b"B" * 37}, meta={"format": "pt"})
+    with pytest.raises(ValueError, match="base.safetensors: checksum mismatch"):
+        bundles.download("t", str(tmp_path), opener=_server(f, base=other))
+    assert os.listdir(tmp_path / "text_encoders") == []
+
+
+def test_a_result_that_differs_from_the_pinned_one_is_not_kept(tmp_path, monkeypatch):
+    f = _assembled(sha256="0" * 64)
+    _install(monkeypatch, f)
+    with pytest.raises(ValueError, match="after building"):
+        bundles.download("t", str(tmp_path), opener=_server(f))
+    assert os.listdir(tmp_path / "text_encoders") == []
+
+
+def test_a_broken_connection_leaves_nothing_behind(tmp_path, monkeypatch):
+    f = _assembled()
+    _install(monkeypatch, f)
+    srv = _server(f)
+
+    def flaky(url, span=None):
+        if span and span[0] > 8 + 1000:                                  # the first tensor's range
+            raise OSError("connection reset")
+        return srv(url, span)
+    with pytest.raises(OSError):
+        bundles.download("t", str(tmp_path), opener=flaky)
+    assert os.listdir(tmp_path / "text_encoders") == []
+
+
+def test_a_short_range_is_an_error_not_a_shorter_file(tmp_path, monkeypatch):
+    f = _assembled()
+    _install(monkeypatch, f)
+    srv = _server(f)
+
+    def short(url, span=None):
+        r = srv(url, span)
+        if span and span[1] - span[0] == 998:
+            r = type(r)(r.read()[:500])
+        return r
+    with pytest.raises(ValueError, match="ended 499 bytes early"):
+        bundles.download("t", str(tmp_path), opener=short)
+    assert os.listdir(tmp_path / "text_encoders") == []
+
+
+def test_a_file_that_serves_instead_means_nothing_is_built(tmp_path, monkeypatch):
+    # Lightricks' own encoder (the token route) is there: the open one isn't built on top
+    f = _assembled()
+    _install(monkeypatch, f)
+    (tmp_path / "text_encoders").mkdir()
+    (tmp_path / "text_encoders" / "gated.safetensors").write_bytes(b"1234")
+    srv, got = _server(f), []
+    bundles.download("t", str(tmp_path), got.append, opener=srv)
+    assert srv.asked == [] and sum(got) == f.size and bundles._here(f, str(tmp_path))
+    (tmp_path / "text_encoders" / "gated.safetensors").write_bytes(b"12")   # a cut-off copy doesn't count
+    assert not bundles._here(f, str(tmp_path))
+
+
+def test_a_failed_whole_file_download_leaves_nothing_behind(tmp_path, monkeypatch):
+    f = bundles.BundleFile("t", "o/r", "m.gguf", "unet", "m.gguf", 10, _sha(b"0123456789"))
+    monkeypatch.setattr(bundles, "FILES", (f,))
+
+    class Broken(io.BytesIO):
+        def __enter__(self): return self
+        def __exit__(self, *a): self.close()
+        def read(self, n=-1):
+            raise OSError("connection reset")
+    with pytest.raises(OSError):
+        bundles.download("t", str(tmp_path), opener=lambda url: Broken())
+    assert os.listdir(tmp_path / "unet") == []
