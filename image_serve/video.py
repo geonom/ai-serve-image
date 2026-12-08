@@ -11,7 +11,7 @@ Models (all distilled / few-step variants; files in COMFYUI_MODELS_ROOT):
 - `wan-2.2`       Wan 2.2 I2V A14B with the lightx2v 4-step merge (high + low noise experts), GGUF Q4_K_M: picture ->
                   video, 16 fps, no sound. Apache 2.0.
 - `wan-2.2-q3`    the same as Q3_K_M (both experts fit the 3090 at once -- measured to see whether that saves the swap).
-- `wan-2.2-5b`    Wan 2.2 TI2V 5B Turbo GGUF Q8_0: smaller, faster, weaker; 24 fps.
+- `wan-2.2-5b`    Wan 2.2 TI2V 5B Turbo GGUF Q8_0: smaller, faster, weaker; 24 fps. CC BY-NC-SA 4.0 (non-commercial).
 Models kept on this machine only come from local extra modules (image_serve/extra_video_*.py, see extras.py):
 each adds catalog rows, prompt guides and a Family (frame rule + graph).
 Graphs follow Comfy-Org's templates (video_ltx2_5_t2v.json, video_wan2_2_14B_i2v.json, video_wan2_2_5B_ti2v.json)
@@ -118,7 +118,10 @@ CATALOG: Tuple[VideoModel, ...] = (
                sage_default=True),
     VideoModel("wan-2.2-5b", "Wan 2.2 5B Turbo (Q8)", "wan-2.2-5b", ("image_to_video",),
                (("unet", "Wan2_2-TI2V-5B-Turbo-Q8_0.gguf"), _WAN_TE, ("vae", "wan2.2_vae.safetensors")),
-               "Picture -> video with the small Wan model: faster, less detail; no sound.", "Apache 2.0", 24, 2, 5, 5,
+               "Picture -> video with the small Wan model: faster, less detail; no sound.",
+               # quanhaol's Turbo distillation: CC BY-NC-SA 4.0 (its code repo; the weights carry no licence) --
+               # the GGUF repo's "Apache-2.0" can't grant more (checked 2026-12-08)
+               "CC BY-NC-SA 4.0 (non-commercial)", 24, 2, 5, 5,
                ("1280x704", "704x1280", "832x480", "480x832"), sage_default=True),
 )
 DEFAULTS = {"text_to_video": "ltx-2.5", "image_to_video": "ltx-2.5"}   # LTX: faster and with sound (owner, 2026-11-13)

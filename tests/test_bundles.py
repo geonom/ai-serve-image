@@ -60,6 +60,34 @@ def test_install_endpoint(monkeypatch):
     assert started == ["qwen-edit-2511"]
 
 
+def test_install_items_say_what_they_are_for_and_what_is_suggested_here(monkeypatch):
+    # owner's Mac test 2026-12-08: the video page's install fetched an image model -- items now carry tasks, and the
+    # plugin ticks one per task that fits this machine (a 10 GB card here)
+    from image_serve import app as plugin, config
+    from image_serve.offers import Machine
+    monkeypatch.setattr(bundles, "present", lambda b, root: False)
+    monkeypatch.setattr(config, "machine", lambda: Machine("nvidia", 10 * 1024))
+    monkeypatch.setattr(plugin, "_install", {})
+    items = {i["id"]: i for i in TestClient(plugin.app).get("/plugin/install").json()["items"]}
+    assert items["wan-2.2"]["tasks"] == ["video", "image_to_video"] and items["wan-2.2"]["fits"] is False
+    assert items["wan-2.2"]["why"] == "needs ~12 GB, this GPU has 10" and not items["wan-2.2"]["suggested"]
+    assert items["wan-2.2-q3"]["suggested"] and items["wan-2.2-q3"]["license"] == "Apache-2.0"
+    video = [i for i in items.values() if "video" in i["tasks"] and i["suggested"]]
+    assert [i["id"] for i in video] == ["wan-2.2-q3"]                 # one per task, never everything
+    assert items["z-image-turbo"]["suggested"] and "video" not in items["z-image-turbo"]["tasks"]
+    assert items["comfyui"]["suggested"] and items["comfyui"]["tasks"] == []
+    one = TestClient(plugin.app).post("/plugin/install", json={"id": "birefnet"})
+    assert one.status_code == 202 and one.json()["tasks"] == ["cutout"]
+
+
+def test_video_bundles_are_the_catalogs_files():
+    # a downloaded bundle must make its catalog row available: same folders and names as video.CATALOG
+    from image_serve import video
+    for m in ("wan-2.2", "wan-2.2-q3"):
+        row = video.resolve(m)
+        assert {(f.dir, f.name) for f in bundles.files_of(m)} == set(row.files)
+
+
 def test_without_comfyui_it_is_offered_and_models_wait_for_it(monkeypatch):
     from image_serve import app as plugin, catalog, config
     monkeypatch.setattr(config, "comfy_ready", lambda: False)
@@ -89,3 +117,24 @@ def test_a_model_download_sets_up_comfyui_first(monkeypatch):
 def test_a_bundle_never_needs_itself():
     for b, info in bundles.BUNDLES.items():
         assert info.get("needs") in (None, *[x for x in bundles.BUNDLES if x != b])
+
+
+def test_into_a_log_the_progress_shows_every_few_seconds_not_every_ten_percent(monkeypatch, capsys):
+    # owner 2026-12-08: setup through ai-serve showed "Z-Image Turbo: 1 / 9285 MB" for minutes -- into a log a line
+    # came only every 10 % (928 MB). Now a line every few seconds (and at the end), still not one per chunk.
+    import sys
+    monkeypatch.setattr(sys.stdout, "isatty", lambda: False)
+    name = next(iter(bundles.BUNDLES))
+    monkeypatch.setattr(bundles, "size_mb", lambda n: 9285)
+    clock = [0.0]
+    monkeypatch.setattr(bundles.time, "monotonic", lambda: clock[0])
+
+    def download(n, root, progress):
+        for _ in range(60):                 # 60 chunks of 1 MB, 1 s apart
+            clock[0] += 1.0
+            progress(1 << 20)
+    monkeypatch.setattr(bundles, "download", download)
+    assert bundles.main([name]) == 0
+    lines = [l for l in capsys.readouterr().out.splitlines() if "/ 9285 MB" in l]
+    assert 10 <= len(lines) <= 25                                       # about every 3 s, not 60 and not 1
+    assert lines[-1].strip().endswith("60 / 9285 MB")                   # the last count is there

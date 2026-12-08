@@ -618,7 +618,9 @@ def _comfy_item() -> Dict[str, Any]:
     state = "installed" if comfy_ready() and st.get("state") != "downloading" else (st.get("state") or "missing")
     return {"id": COMFYUI_ITEM, "label": "ComfyUI", "license": "GPL-3.0", "size_mb": 5000, "state": state,
             "description": "The engine for these image models (ComfyUI with its own Python; comes along with any model)",
-            "done_mb": None, "error": st.get("error", "") if state == "failed" else ""}
+            "done_mb": None, "error": st.get("error", "") if state == "failed" else "",
+            "tasks": [], "suggested": True, "fits": None,
+            "why": "the engine every model here runs on; set up with the first model"}
 
 
 def _setup_comfy() -> None:
@@ -676,12 +678,21 @@ def _moss_blocked_reason() -> str:
             f"COMFYUI_DIR so image-serve uses its own (plugins/image-serve/README.md).")
 
 
-def _moss_blocked_item(bundle: str) -> Dict[str, Any]:
+def _moss_blocked_item(bundle: str, offer: Dict[str, Any]) -> Dict[str, Any]:
     """Listed with the reason rather than left out -- a page would otherwise only say "not available"."""
     from image_serve import bundles
     info = bundles.BUNDLES[bundle]
     return {"id": bundle, "label": info["label"], "description": info["description"], "license": info["license"],
-            "size_mb": bundles.size_mb(bundle), "state": "failed", "done_mb": None, "error": _moss_blocked_reason()}
+            "size_mb": bundles.size_mb(bundle), "state": "failed", "done_mb": None, "error": _moss_blocked_reason(),
+            **offer, "suggested": False}
+
+
+def _offers() -> Dict[str, Dict[str, Any]]:
+    """tasks / fits / suggested / why per listed bundle for this machine (offers.decide; owner 2026-12-08)."""
+    from image_serve import bundles, offers
+    listed = {b: info for b, info in bundles.BUNDLES.items() if _listed(b)}
+    installed = {b for b in listed if bundles.present(b, config.COMFYUI_MODELS_ROOT)}
+    return offers.decide(listed, config.machine(), installed)
 
 
 def _restart_comfy_if_idle() -> None:
@@ -695,7 +706,7 @@ def _restart_comfy_if_idle() -> None:
         logger.info(f"ComfyUI keeps running on the old version until its next start ({e})")
 
 
-def _install_item(bundle: str) -> Dict[str, Any]:
+def _install_item(bundle: str, offer: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
     from image_serve import bundles
     from image_serve.config import COMFYUI_MODELS_ROOT
     st = _install.get(bundle, {})
@@ -707,7 +718,8 @@ def _install_item(bundle: str) -> Dict[str, Any]:
                                                   if _needs(bundle) and not bundles.present(_needs(bundle), COMFYUI_MODELS_ROOT) else 0),
             "state": state,
             "done_mb": (st.get("done", 0) >> 20) if state == "downloading" else None,
-            "error": st.get("error", "") if state == "failed" else ""}
+            "error": st.get("error", "") if state == "failed" else "",
+            **(offer if offer is not None else _offers().get(bundle, {}))}
 
 
 def _run_install(bundle: str) -> None:
@@ -747,7 +759,8 @@ def _run_comfy_setup() -> None:
 @app.get("/plugin/install")
 async def install_list():
     from image_serve import bundles
-    return {"items": [_comfy_item()] + [_install_item(b) if _offered(b) else _moss_blocked_item(b)
+    offers = _offers()
+    return {"items": [_comfy_item()] + [_install_item(b, offers[b]) if _offered(b) else _moss_blocked_item(b, offers[b])
                                         for b in bundles.BUNDLES if _listed(b)]}
 
 

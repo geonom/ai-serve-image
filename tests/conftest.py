@@ -15,6 +15,8 @@ def _image_models_count_as_installed(monkeypatch):
     monkeypatch.setattr(bundles, "present", lambda bundle, root: True)   # download bundles too
     monkeypatch.setattr(config, "has_cuda", lambda: True)               # an NVIDIA machine unless a test says not
     monkeypatch.setattr(config, "gguf_knows_moss", lambda: True)
+    from image_serve.offers import Machine
+    monkeypatch.setattr(config, "machine", lambda: Machine("nvidia", 24 * 1024))   # a 24 GB card, nvidia-smi not asked
 
 
 @pytest.fixture

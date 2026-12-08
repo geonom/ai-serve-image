@@ -98,6 +98,43 @@ def has_cuda() -> bool:
     return _cuda
 
 
+_machine = None
+
+
+def machine():
+    """This machine for offers.decide(): (kind, memory models can use) -- the largest NVIDIA card's VRAM
+    (nvidia-smi), Metal's share of a Mac's unified memory (sysctl iogpu.wired_limit_mb / hw.memsize), else the RAM.
+    Unreadable figures: memory None. Cached (cards don't change while running)."""
+    global _machine
+    if _machine is None:
+        import platform
+        import subprocess
+        from image_serve.offers import Machine, metal_share_mb
+
+        def run(*cmd):
+            try:
+                r = subprocess.run(list(cmd), capture_output=True, text=True, timeout=10)
+                return r.stdout if r.returncode == 0 else ""
+            except (OSError, subprocess.SubprocessError):
+                return ""
+        if has_cuda():
+            sizes = [int(x) for x in run("nvidia-smi", "--query-gpu=memory.total", "--format=csv,noheader,nounits").split()
+                     if x.strip().isdigit()]
+            _machine = Machine("nvidia", max(sizes) if sizes else None)
+        else:
+            try:
+                import psutil
+                ram = psutil.virtual_memory().total >> 20
+            except Exception:
+                ram = None
+            if platform.system() == "Darwin" and platform.machine() == "arm64":
+                limit = run("sysctl", "-n", "iogpu.wired_limit_mb").strip()
+                _machine = Machine("apple", metal_share_mb(ram, int(limit) if limit.isdigit() else None) if ram else None)
+            else:
+                _machine = Machine("cpu", ram)
+    return _machine
+
+
 GGUF_MOSS_PATCH = HERE / "patches" / "comfyui-gguf-moss-image.patch"
 
 

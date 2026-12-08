@@ -15,6 +15,8 @@ back when idle. ComfyUI's own web interface is passed through as well.
 | MOSS-Image (int8 + 4- and 8-step turbo LoRAs) | text in images, long prompts, placing things where you draw boxes (`layout`) -- with an NVIDIA GPU | ~14.4 GB |
 | MOSS-Image (GGUF Q5 + the same LoRAs) | the same, for a Mac or a machine without NVIDIA | ~13.0 GB |
 | MOSS-Image bf16 main model | the full-precision variants (on top of MOSS-Image) | ~9.5 GB |
+| Wan 2.2 14B video (lightx2v 4-step, GGUF Q4_K_M) | picture -> video, no sound | ~24.5 GB |
+| Wan 2.2 14B video (the same as Q3_K_M) | the same with less memory | ~19.9 GB |
 
 Only one of the two MOSS-Image downloads is offered: int8 with an NVIDIA GPU (fast CUDA kernels), the GGUF without one
 (int8 is unusably slow there). The GGUF is leejet's Q5_K of MOSS-Image-SFT (pinned to a commit of
@@ -23,6 +25,11 @@ Only one of the two MOSS-Image downloads is offered: int8 with an NVIDIA GPU (fa
 
 All are Apache-2.0. Each file is pinned by Hugging Face repo, size and sha256 (`image_serve/bundles.py`) and
 checked while downloading.
+
+The download list says for each model what it is for (`tasks`: `image`, `edit`, `video`, `cutout`, `sfx`, `music`...),
+whether it fits this machine (the largest NVIDIA card's memory, the share of a Mac's memory its GPU may use, or the RAM
+without a GPU) and why, and suggests one model per task -- the first that fits, or the one already there. Pages tick
+the suggested ones for their task; nothing is downloaded unasked. `./setup.sh` without `--models` sets up ComfyUI only.
 
 ## Install in ai-serve
 
@@ -70,9 +77,11 @@ Python) or remove `COMFYUI_DIR` to let image-serve use its own.
 
 ## Video
 
-The video models (`/v1/video/models`, `/v1/video/jobs`) are not among the downloads yet: their files go by hand into
-ComfyUI's model folders (`diffusion_models/`, `unet/`, `text_encoders/`, `vae/`, `latent_upscale_models/`), with the
-names `image_serve/video.py` lists per model. The catalog marks a model `available` once all its files are there.
+Wan 2.2 (`wan-2.2`, `wan-2.2-q3`: picture -> video) is among the downloads. LTX-2.5 (text or picture -> video with
+sound) is not: its int8 text encoder is only in Lightricks' gated repository. Its files and the smaller Wan 2.2 5B go
+by hand into ComfyUI's model folders (`diffusion_models/`, `unet/`, `text_encoders/`, `vae/`, `latent_upscale_models/`),
+with the names `image_serve/video.py` lists per model. The catalog marks a model `available` once all its files are
+there. (Wan 2.2 5B Turbo: its authors publish the distillation under CC BY-NC-SA 4.0 -- non-commercial.)
 
 **LTX-2.5 needs a Hugging Face account with its licence accepted.** Some of its files (the int8 text encoder among
 them) come from `Lightricks/LTX-2.5`, and that repository is gated: sign in on Hugging Face, accept the LTX-2
