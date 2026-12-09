@@ -37,7 +37,7 @@ the suggested ones for their task; nothing is downloaded unasked. `./setup.sh` w
 
 ## Install in ai-serve
 
-From the dashboard (*Compute & models → Plugins → Images, video, music (ComfyUI) → Install*: you see what its setup will do first), from
+From the dashboard (*Apps & Services → Plugins → Images, video, music (ComfyUI) → Install*: you see what its setup will do first), from
 the Playground page that needs it, with the setup offer (`./ai-serve setup --offers image-comfyui`), or at the terminal:
 
 ```bash
