@@ -126,6 +126,17 @@ made up itself. With a calmer background and the same seed, "Käsekuchen" once b
 
 ![A delivery van with the lettering KERNWEISS – Vegane Käsekuchen](docs/examples/moss.webp)
 
+**LTX-2.5 (int8, Lightricks' text encoder), video with sound** -- *A cheerful young baker with flour on her apron opens
+the oven of a small, warm bakery in the early morning, lifts out a golden lemon and poppy seed cheesecake, turns to the
+camera with a proud smile and says in German: "Frisch aus dem Ofen: Zitrone-Mohn!" The camera slowly pushes in. Soft
+morning light through the window, steam rising from the cake. Sound: the oven door clunks, a tray slides, quiet bakery
+ambience, a radio playing far away.* (8 s, 1280×704; seed 41, 112 s on an RTX 3090. Whisper heard "Frisch aus dem
+Ofen, Zitronenmohn". The whole lemon beside the cake is the model's own idea.)
+
+https://github.com/user-attachments/assets/d8ba0454-d193-4ed5-9db7-c4181fb1372e
+
+(the file, made smaller: [video-baker.mp4](docs/examples/video-baker.mp4))
+
 **LTX-2.5 (int8), video with sound** -- *Slow camera move along a cooling rack of freshly baked cheesecakes in a bakery
 at dawn, steam rising; the quiet hum of fridges and a radio far away* (4 s, 960×544, made smaller here; seed 41, 59.5 s)
 
