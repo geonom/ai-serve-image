@@ -109,3 +109,5 @@ Mac lets its GPU use and get slow. On a 24 GB Mac LTX needs more than the ~16 GB
 measured): it runs, but slowly, since the rest swaps (4 s: 512×512 in ~4 min, 768×768 in ~14 min), so it is offered as slow
 and never ticked. A Mac with 32 GB or more, or a raised limit (`sudo sysctl iogpu.wired_limit_mb=<MB>`, until the next
 restart), avoids the swapping. The open text encoder is new there (the measured runs used Lightricks' file).
+
+Other video paths for Macs that were looked at, and why they aren't built: [video-on-a-mac.md](video-on-a-mac.md).
