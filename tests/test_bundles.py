@@ -96,9 +96,9 @@ def test_video_bundles_are_the_catalogs_files():
         row = video.resolve(m)
         extra = {("latent_upscale_models", video.UPSCALER)} if m.startswith("ltx") else set()
         assert {(f.dir, f.name) for f in bundles.files_of(m)} == set(row.files) | extra
-    # the gated encoder serves instead of the open one, and the catalog accepts it
+    # the encoder is always the plugin's own (owner 2026-12-09): no other file "serves instead" of it
     enc = next(f for f in bundles.files_of("ltx-2.5-q3") if isinstance(f, bundles.AssembledFile))
-    assert enc.name == video.LTX_TE_OPEN and [n for _, n, _ in enc.instead] == [video.LTX_TE_GATED]
+    assert enc.name == video.LTX_TE_OPEN and not enc.instead
 
 
 def test_ltx_bundles_bring_the_open_encoder_and_say_their_licence():
@@ -351,3 +351,25 @@ def test_a_failed_whole_file_download_leaves_nothing_behind(tmp_path, monkeypatc
     with pytest.raises(OSError):
         bundles.download("t", str(tmp_path), opener=lambda url: Broken())
     assert os.listdir(tmp_path / "unet") == []
+
+
+def test_lightricks_encoder_is_adopted_only_when_size_and_sha256_match(tmp_path, monkeypatch):
+    """`python -m image_serve.bundles adopt-lightricks-encoder <file>`: checks Lightricks' file against its pinned
+    size and sha256, then links it into text_encoders/ai-serve-image/ (the place LTX_TEXT_ENCODER=lightricks reads);
+    a file that differs is refused and nothing is placed (2026-12-09: another account's broken 22 GB file had that name)."""
+    import hashlib
+    from image_serve import video
+    good = tmp_path / "good.safetensors"
+    good.write_bytes(b"lightricks encoder bytes")
+    monkeypatch.setattr(bundles, "LTX_LIGHTRICKS_SIZE", len(good.read_bytes()))
+    monkeypatch.setattr(bundles, "LTX_LIGHTRICKS_SHA256", hashlib.sha256(good.read_bytes()).hexdigest())
+    root = tmp_path / "models"
+    bad = tmp_path / "bad.safetensors"
+    bad.write_bytes(b"lightricks encoder byteZ")                               # same size, other bytes
+    with pytest.raises(ValueError):
+        bundles.adopt_lightricks_encoder(str(bad), str(root))
+    dest = root / "text_encoders" / "ai-serve-image" / video.LTX_TE_LIGHTRICKS
+    assert not dest.exists()
+    bundles.adopt_lightricks_encoder(str(good), str(root))
+    assert dest.read_bytes() == good.read_bytes() and good.exists()           # linked, the original stays
+    assert dest.stat().st_ino == good.stat().st_ino

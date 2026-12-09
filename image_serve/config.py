@@ -33,6 +33,10 @@ LOGS_DIR = os.environ.get("LOGS_DIR", str(HERE / "logs"))
 GENERATED_IMAGES_DIR = os.environ.get("GENERATED_IMAGES_DIR", str(HERE / "generated_images"))
 GENERATED_AUDIO_DIR = os.environ.get("GENERATED_AUDIO_DIR", str(HERE / "generated_audio"))   # results of audio jobs, never pruned
 GENERATED_VIDEO_DIR = os.environ.get("GENERATED_VIDEO_DIR", str(HERE / "generated_video"))   # results of video jobs, never pruned
+# LTX-2.5's text encoder: "open" (default; the one the one-click download builds) or "lightricks" (Lightricks' gated
+# file, placed by `python -m image_serve.bundles adopt-lightricks-encoder <file>` -- followed the prompt more closely in
+# an A/B, 2026-12-09). Fixed either way: no fallback, no search. Anything else counts as "open".
+LTX_TEXT_ENCODER = "lightricks" if os.environ.get("LTX_TEXT_ENCODER", "").strip().lower() == "lightricks" else "open"
 WORKFLOWS_DIR = str(HERE / "workflows")
 os.makedirs(LOGS_DIR, exist_ok=True)
 os.makedirs(GENERATED_IMAGES_DIR, exist_ok=True)

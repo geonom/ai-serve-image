@@ -30,20 +30,18 @@ def test_listing_marks_installed_models_and_their_loras(root, tmp_path):
     assert not any(r["available"] for r in video.listing(str(tmp_path / "empty")))
 
 
-def test_ltx_takes_either_text_encoder_the_open_one_first(root):
-    # 2026-12-08: LTX-2.5's encoder can be built from open files (bundles.py) -- Lightricks' gated file still serves
+def test_ltx_uses_its_own_encoder_only(root):
+    """Owner 2026-12-09: the plugin uses the encoder it downloads itself (pinned by sha256), never "whatever fits on
+    disk". Before, Lightricks' file was taken when present -- and ComfyUI, finding files by name in text_encoders/ and
+    clip/, loaded someone else's broken 22 GB file of that name; every LTX job failed."""
     te = os.path.join(root, "text_encoders")
-    os.rename(os.path.join(te, video.LTX_TE_OPEN), os.path.join(te, video.LTX_TE_GATED))   # only the gated one
-    q3 = video.resolve("ltx-2.5-q3")
-    assert video.available(q3, root)
-    g = video.workflow(video.parse_request({"prompt": "x", "model": "ltx-2.5-q3"}, root), None, "p")
-    assert g["clip"]["inputs"]["clip_name"] == video.LTX_TE_GATED
-    open(os.path.join(te, video.LTX_TE_OPEN), "wb").close()   # both: Lightricks' -- every LTX ran with it, the
-    g = video.workflow(video.parse_request({"prompt": "x", "model": "ltx-2.5-q3"}, root), None, "p")   # open one only Q3
-    assert g["clip"]["inputs"]["clip_name"] == video.LTX_TE_GATED
-    for name in video.LTX_ENCODERS:                                                        # neither: not available
-        os.unlink(os.path.join(te, name))
-    assert not video.available(q3, root)
+    open(os.path.join(te, "gemma4-12b-with-proj-ltx-2.5-comfy-int8-convrot.safetensors"), "wb").close()  # Lightricks'
+    for m in ("ltx-2.5", "ltx-2.5-q3"):
+        g = video.workflow(video.parse_request({"prompt": "x", "model": m}, root), None, "p")
+        assert g["clip"]["inputs"]["clip_name"] == video.LTX_TE_OPEN
+    os.unlink(os.path.join(te, video.LTX_TE_OPEN))            # without its own encoder: not available, whatever else
+    assert not video.available(video.resolve("ltx-2.5-q3"), root)
+    assert not hasattr(video, "EITHER") and not hasattr(video, "installed_files")
 
 
 def test_ltx_gguf_sizes_and_the_default_where_only_the_download_is_here(tmp_path):
@@ -299,3 +297,48 @@ def test_no_gpu_room_is_a_507_before_any_job_exists(monkeypatch, root):
     assert len(video.JOBS._jobs) == before
 
 
+
+
+# --- LTX_TEXT_ENCODER=lightricks (owner 2026-12-09): Lightricks' encoder, chosen explicitly, at a place of its own --
+# an A/B with two seeds: it followed the prompt more closely (the spoken line word for word in both, the lemon and
+# poppy seeds in the picture) than the open one. Fixed like the open one: no fallback, no search.
+
+import importlib
+
+
+@pytest.fixture
+def lightricks(monkeypatch):
+    monkeypatch.setenv("LTX_TEXT_ENCODER", "lightricks")
+    importlib.reload(config)
+    importlib.reload(video)
+    yield video
+    monkeypatch.setenv("LTX_TEXT_ENCODER", "open")
+    importlib.reload(config)
+    importlib.reload(video)
+
+
+def test_lightricks_encoder_is_taken_from_its_own_subfolder_only(lightricks, tmp_path):
+    v = lightricks
+    assert v.LTX_TE == ("text_encoders", "ai-serve-image/" + v.LTX_TE_LIGHTRICKS)
+    root = tmp_path
+    for d, f in (*v.resolve("ltx-2.5-q3").files, ("latent_upscale_models", v.UPSCALER)):
+        (root / d / f).parent.mkdir(parents=True, exist_ok=True)
+        (root / d / f).write_bytes(b"x")
+    g = v.workflow(v.parse_request({"prompt": "x", "model": "ltx-2.5-q3"}, str(root)), None, "p")
+    assert g["clip"]["inputs"]["clip_name"] == "ai-serve-image/" + v.LTX_TE_LIGHTRICKS
+    (root / "text_encoders" / "ai-serve-image" / v.LTX_TE_LIGHTRICKS).unlink()
+    (root / "text_encoders" / v.LTX_TE_LIGHTRICKS).write_bytes(b"x")         # same name elsewhere: not taken
+    (root / "clip").mkdir()
+    (root / "clip" / v.LTX_TE_LIGHTRICKS).write_bytes(b"x")
+    assert not v.available(v.resolve("ltx-2.5-q3"), str(root))               # no fallback to the open one either
+
+
+def test_the_open_encoder_is_the_default_and_anything_else_is_open(monkeypatch):
+    for value in ("", "open", "Lightricks ", "gated"):
+        monkeypatch.setenv("LTX_TEXT_ENCODER", value)
+        importlib.reload(config)
+        assert config.LTX_TEXT_ENCODER == ("lightricks" if value.strip().lower() == "lightricks" else "open")
+    monkeypatch.setenv("LTX_TEXT_ENCODER", "open")
+    importlib.reload(config)
+    importlib.reload(video)
+    assert video.LTX_TE == ("text_encoders", video.LTX_TE_OPEN)

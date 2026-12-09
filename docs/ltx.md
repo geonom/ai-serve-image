@@ -44,8 +44,9 @@ word for word. On a Mac the open encoder hasn't run yet (the Mac runs used Light
 ## With your own Hugging Face token (Lightricks' files)
 
 Needed for `ltx-2.5`: Lightricks' int8 transformer (21.5 GB), the fastest LTX on a 24 GB NVIDIA card (4 s at 1024×576
-in ~20 s on an RTX 3090, ~2.6x faster per step than GGUF). Lightricks' gated text encoder works for every LTX model as
-well; with both encoders present Lightricks' is used (every LTX model ran with it).
+in ~20 s on an RTX 3090, ~2.6x faster per step than GGUF). Every LTX model uses ai-serve-image's own text encoder, the
+one a one-click download builds (above) -- unless you choose Lightricks' gated encoder (below, "Lightricks' text
+encoder"). A file of either name lying somewhere else is never taken instead.
 
 | Machine | Model | Download | Measured |
 |---|---|---|---|
@@ -81,14 +82,27 @@ Lightricks' int8 model:
 hf download Lightricks/LTX-2.5 diffusion_models/ltx-2.5-22b-distilled-transformer-comfy-int8-convrot.safetensors --local-dir .
 ```
 
-Without a one-click LTX download, also the parts every LTX model needs -- the text encoder from the gated repository,
-the VAEs and the upscaler from unsloth's open one:
+### Lightricks' text encoder (optional)
+
+In an A/B on an RTX 3090 (LTX-2.5 int8, the same request with two seeds, only the encoder differing) Lightricks'
+encoder followed the prompt more closely than the open one: the spoken German line came out word for word in both
+runs (the open encoder dropped or garbled a word in both), and details the prompt named (lemon, poppy seeds) were in
+the picture. Two seeds of one prompt -- a hint, not a measurement of how often. To use it:
 
 ```bash
-hf download Lightricks/LTX-2.5 text_encoders/gemma4-12b-with-proj-ltx-2.5-comfy-int8-convrot.safetensors --local-dir .
-hf download unsloth/LTX-2.5-GGUF vae/ltx-2.5-video-vae-conv-bf16.safetensors vae/ltx-2.5-audio-vae-bf16.safetensors \
-  latent_upscale_models/ltx-2.5-latent-spatial-upscaler-x2-bf16-1.0.safetensors --local-dir .
+hf download Lightricks/LTX-2.5 text_encoders/gemma4-12b-with-proj-ltx-2.5-comfy-int8-convrot.safetensors --local-dir /tmp/ltx
+cd <ai-serve>/plugins/ai-serve-image
+.venv/bin/python -m image_serve.bundles adopt-lightricks-encoder /tmp/ltx/text_encoders/gemma4-12b-with-proj-ltx-2.5-comfy-int8-convrot.safetensors
+echo "LTX_TEXT_ENCODER=lightricks" >> .env      # then restart ai-serve-image (Apps & Services)
 ```
+
+`adopt-lightricks-encoder` checks the file's size and sha256 against the file every LTX run here used, then puts it
+(a hard link on the same disk, else a copy) into `models/text_encoders/ai-serve-image/` -- the only place that setting
+reads; a file that differs is refused. Without the file there, LTX models count as not installed: no fallback to the
+open encoder.
+
+The parts every LTX model needs -- the text encoder, the VAEs and the upscaler -- come with any one-click LTX download
+above; do one of those first (the smallest, `ltx-2.5-q2`, adds a 9.5 GB model file of its own).
 
 `hf download` resumes an interrupted download when you run it again.
 

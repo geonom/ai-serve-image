@@ -8,9 +8,10 @@ Models (all distilled / few-step variants; files in COMFYUI_MODELS_ROOT):
                   8 steps. TWO_STAGE sizes render at half size and double with the latent upscaler (Lightricks'
                   two-stage graph). LTX-2 Community License (free below $10M revenue).
 - `ltx-2.5-q4` / `ltx-2.5-q3` / `ltx-2.5-q2`  the same as unsloth's dynamic UD-Q4/Q3/Q2_K_XL GGUFs (14 / 12 / 9.5 GB);
-                  Q3 runs on 16 GB cards, Q4 and Q2 not tried yet. Every LTX model takes either text encoder
-                  (LTX_ENCODERS): the open one built from open files (bundles.py, a one-click download) or Lightricks'
-                  gated int8 file (token route, docs/ltx.md); Lightricks' when both are here (every LTX ran with it).
+                  Q3 runs on 16 GB cards, Q4 and Q2 not tried yet. Every LTX model uses the plugin's own text
+                  encoder (LTX_TE_OPEN, built from open files by the one-click download, pinned by sha256) and no other
+                  file: owner 2026-12-09 -- "whatever fits on disk" let ComfyUI load someone else's broken file of the
+                  gated encoder's name from clip/.
 - `wan-2.2`       Wan 2.2 I2V A14B with the lightx2v 4-step merge (high + low noise experts), GGUF Q4_K_M: picture ->
                   video, 16 fps, no sound. Apache 2.0.
 - `wan-2.2-q3`    the same as Q3_K_M (both experts fit the 3090 at once -- measured to see whether that saves the swap).
@@ -38,6 +39,8 @@ import secrets
 import time
 from dataclasses import dataclass, field
 from typing import Any, Callable, Dict, List, Optional, Tuple
+
+from image_serve import config
 
 TASKS = ("text_to_video", "image_to_video")
 JOB_TTL_S = 6 * 3600
@@ -86,15 +89,17 @@ class Family:
 
 FAMILIES: Dict[str, Family] = {}
 
-# LTX-2.5's text encoder: either file does (byte-identical projection; Gemma 4 12B int8 convrot both) -- the first one
-# here wins. The catalog rows name the first; installed_files() swaps in what is on disk.
+# LTX-2.5's text encoder: the plugin's own, built by its one-click download (bundles.py, pinned by sha256), and nothing
+# else -- owner 2026-12-09: no "whatever fits on disk". Before, Lightricks' gated file of another name was taken when
+# present; ComfyUI finds files by name in text_encoders/ and clip/, and loaded someone else's broken file of that name.
 LTX_TE_OPEN = "gemma4-12b-with-proj-ltx-2.5-open-int8-convrot.safetensors"
-LTX_TE_GATED = "gemma4-12b-with-proj-ltx-2.5-comfy-int8-convrot.safetensors"
-# Lightricks' file first when both are here: every LTX model ran with it; the open one (built by the one-click
-# download) has run with Q3 only so far (owner's decision 2026-12-08: no silent switch to an untried pairing)
-LTX_ENCODERS = (LTX_TE_GATED, LTX_TE_OPEN)
-EITHER: Dict[str, Tuple[str, ...]] = {LTX_TE_OPEN: LTX_ENCODERS}
-_LTX_TE = ("text_encoders", LTX_TE_OPEN)
+# or, set explicitly (config.LTX_TEXT_ENCODER = "lightricks"), Lightricks' gated file -- at a place of its own, so no
+# file of the same name elsewhere (text_encoders/, clip/) can be the one ComfyUI loads; placed and checked by
+# bundles.adopt_lightricks_encoder. In an A/B (2026-12-09, int8, two seeds) it followed the prompt more closely.
+LTX_TE_LIGHTRICKS = "gemma4-12b-with-proj-ltx-2.5-comfy-int8-convrot.safetensors"
+LTX_TE = (("text_encoders", "ai-serve-image/" + LTX_TE_LIGHTRICKS) if config.LTX_TEXT_ENCODER == "lightricks"
+          else ("text_encoders", LTX_TE_OPEN))
+_LTX_TE = LTX_TE
 _LTX_VAES = (("vae", "ltx-2.5-video-vae-conv-bf16.safetensors"), ("vae", "ltx-2.5-audio-vae-bf16.safetensors"))
 _LTX_RES = ("1024x576", "576x1024", "768x768", "960x544", "544x960", "1280x704", "704x1280", "512x512")
 _LTX_LICENSE = "LTX-2 Community License (free below $10M annual revenue)"
@@ -148,15 +153,8 @@ def resolve(name: Optional[str]) -> Optional[VideoModel]:
     return next((m for m in CATALOG if m.id == key), None)
 
 
-def installed_files(m: VideoModel, models_root: str) -> Tuple[Tuple[str, str], ...]:
-    """m.files with each file that has alternatives (EITHER) replaced by the first one on disk (unchanged if none)."""
-    def pick(d: str, f: str) -> Tuple[str, str]:
-        return next(((d, x) for x in EITHER.get(f, ()) if os.path.isfile(os.path.join(models_root, d, x))), (d, f))
-    return tuple(pick(d, f) for d, f in m.files)
-
-
 def available(m: VideoModel, models_root: str) -> bool:
-    return all(os.path.isfile(os.path.join(models_root, d, f)) for d, f in installed_files(m, models_root))
+    return all(os.path.isfile(os.path.join(models_root, d, f)) for d, f in m.files)
 
 
 def default_for(task: str, models_root: str) -> VideoModel:
@@ -222,7 +220,7 @@ class VideoRequest:
     lora_strength: float = 1.0
     sage: bool = False
     steps: int = 4
-    files: Optional[Tuple[Tuple[str, str], ...]] = None   # the model's files on disk (installed_files); None = model.files
+    files: Optional[Tuple[Tuple[str, str], ...]] = None   # None = model.files
 
     @property
     def use_files(self) -> Tuple[Tuple[str, str], ...]:
@@ -328,7 +326,7 @@ def parse_request(body: Any, models_root: str) -> VideoRequest:
                         int(seed) if seed is not None else random.randint(1, 2 ** 31),
                         negative.strip() if isinstance(negative, str) and negative.strip() else NEGATIVE,
                         image, lora, 1.0 if strength is None else strength, sage,
-                        model.default_steps if steps is None else steps, installed_files(model, models_root))
+                        model.default_steps if steps is None else steps)
 
 
 # ------------------------------------------------------------------ workflows (ComfyUI API form)

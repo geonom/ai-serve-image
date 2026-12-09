@@ -221,7 +221,6 @@ FILES: Tuple[BundleFile, ...] = (
 # LTX projection tensors from unsloth's ungated bf16 with-proj encoder (byte-identical to those in Lightricks' gated
 # int8 file). Lightricks' own file (token route, docs/ltx.md) serves as well -- then nothing is built.
 LTX_ENCODER_NAME = "gemma4-12b-with-proj-ltx-2.5-open-int8-convrot.safetensors"
-LTX_GATED_ENCODER = ("text_encoders", "gemma4-12b-with-proj-ltx-2.5-comfy-int8-convrot.safetensors", 15372969374)
 
 
 def _ltx_encoder(bundle: str) -> AssembledFile:
@@ -243,7 +242,7 @@ def _ltx_encoder(bundle: str) -> AssembledFile:
                    "ab66b4759c09baab4532b2a81f22ed2b6bbbef38f9e3df01f94dc452cfa8990e"),
             Tensor("text_embedding_projection.video_aggregate_embed.weight", 1541406720,
                    "9466bea962edd047bf8782329263ec357e72677fcfb94c0f2191e32dcdf254b1")),
-        instead=(LTX_GATED_ENCODER,))
+        )
 
 
 ASSEMBLED: Tuple[AssembledFile, ...] = tuple(_ltx_encoder(b) for b in ("ltx-2.5-q4", "ltx-2.5-q3", "ltx-2.5-q2"))
@@ -532,11 +531,59 @@ def download(bundle: str, root: str, progress: Optional[Callable[[int], None]] =
             _fetch(f, root, tick, opener)
 
 
+# Lightricks' gated int8 text encoder (Lightricks/LTX-2.5, text_encoders/), for LTX_TEXT_ENCODER=lightricks: its size and
+# sha256 as computed here on 2026-12-09 from the file every LTX run used until then (the gated repository's listing
+# needs a token; the file is the one `hf download Lightricks/LTX-2.5 ...` gave on 2026-11-13).
+LTX_LIGHTRICKS_SIZE = 15372969374
+LTX_LIGHTRICKS_SHA256 = "6ce688a0aa98a5fa36a9f1e6c3f42152a498cc2b53ee8c15674c64244f91487f"
+
+
+def adopt_lightricks_encoder(src: str, models_root: str) -> str:
+    """Check Lightricks' encoder file against its pinned size and sha256, then link it (a hard link: no second copy;
+    a copy across file systems) into text_encoders/ai-serve-image/ -- the one place LTX_TEXT_ENCODER=lightricks reads.
+    A file that differs is refused and nothing is placed. Returns the place."""
+    from image_serve.video import LTX_TE_LIGHTRICKS
+    if not os.path.isfile(src) or os.path.getsize(src) != LTX_LIGHTRICKS_SIZE:
+        raise ValueError(f"{src}: not Lightricks' encoder (expected {LTX_LIGHTRICKS_SIZE} bytes)")
+    h = hashlib.sha256()
+    with open(src, "rb") as f:
+        for chunk in iter(lambda: f.read(1 << 24), b""):
+            h.update(chunk)
+    if h.hexdigest() != LTX_LIGHTRICKS_SHA256:
+        raise ValueError(f"{src}: sha256 differs from Lightricks' encoder -- not placed")
+    dest_dir = os.path.join(models_root, "text_encoders", "ai-serve-image")
+    dest = os.path.join(dest_dir, LTX_TE_LIGHTRICKS)
+    os.makedirs(dest_dir, exist_ok=True)
+    if os.path.exists(dest):
+        if os.path.samefile(src, dest):
+            return dest
+        raise ValueError(f"{dest} exists already -- remove it first")
+    try:
+        os.link(src, dest)
+    except OSError:
+        import shutil
+        shutil.copyfile(src, dest + ".part")
+        os.replace(dest + ".part", dest)
+    return dest
+
+
 def main(argv=None) -> int:
     """python -m image_serve.bundles <bundle> ... : download bundles into the models root (setup.sh --models)."""
     import sys
     from image_serve.config import COMFYUI_MODELS_ROOT
     names = list(argv if argv is not None else sys.argv[1:])
+    if names[:1] == ["adopt-lightricks-encoder"]:
+        if len(names) != 2:
+            print("bundles adopt-lightricks-encoder <Lightricks' gemma4-12b-with-proj-ltx-2.5-comfy-int8-convrot."
+                  "safetensors>", file=sys.stderr)
+            return 2
+        try:
+            print(f"placed: {adopt_lightricks_encoder(names[1], COMFYUI_MODELS_ROOT)} -- set LTX_TEXT_ENCODER=lightricks "
+                  f"in .env and restart image-serve")
+        except ValueError as e:
+            print(f"refused: {e}", file=sys.stderr)
+            return 1
+        return 0
     unknown = [n for n in names if n not in BUNDLES]
     if unknown or not names:
         print(f"bundles: {', '.join(BUNDLES)}", file=sys.stderr)

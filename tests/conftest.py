@@ -1,3 +1,9 @@
+import os
+
+# The tests describe the plugin's defaults, not this machine's .env (config reads it with setdefault, so a value set
+# here wins): LTX_TEXT_ENCODER=lightricks there (2026-12-09) made the default-encoder tests fail.
+os.environ["LTX_TEXT_ENCODER"] = "open"
+
 import pytest
 
 from image_serve import catalog as _catalog
