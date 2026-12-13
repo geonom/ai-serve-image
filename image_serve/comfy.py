@@ -545,6 +545,9 @@ class ImageGenerationRequest(BaseModel):
     # must_not) instead of a layout -- the prompt enhancer builds the layout (image_serve/moss_brief.py)
     medium: Optional[str] = None
     brief: Optional[Dict[str, Any]] = None
+    # extension: [{name, strength}] from GET /v1/images/loras, for models whose catalog row says loras: true
+    # (checked by catalog.check_loras)
+    loras: Optional[List[Any]] = None
 
 
 class ImageGenerationResponseDataItem(BaseModel):
@@ -742,15 +745,14 @@ def _read_lora_metadata(lora_abs_path: str) -> Dict[str, Any]:
     return {k: data[k] for k in _LORA_METADATA_FIELDS if data.get(k) is not None}
 
 
-@router.get("/api/comfyui/loras", summary="List available LoRA files for image generation")
-async def list_comfyui_loras():
+def lora_entries() -> List[Dict[str, Any]]:
     """Recursively lists LoRA .safetensors files, each optionally enriched with
     trigger_words/description/base_model/recommended_strength from a same-name
     .json sidecar (see _read_lora_metadata) -- present only when set, so a LoRA
-    with no sidecar is just {"name": "..."}, unchanged from before this existed.
+    with no sidecar is just {"name": "..."}. Also what /v1/images checks `loras` against.
     """
     if not os.path.isdir(_COMFYUI_LORAS_DIR):
-        return {"loras": []}
+        return []
     # LoRAs can live in per-model subfolders (e.g. "z-image-turbo/foo.safetensors") —
     # walk recursively and return paths exactly as ComfyUI's own LoraLoaderModelOnly
     # combo reports them (forward-slash-joined, relative to the loras root), since
@@ -766,7 +768,12 @@ async def list_comfyui_loras():
             entry.update(_read_lora_metadata(os.path.join(root, f)))
             loras.append(entry)
     loras.sort(key=lambda x: x["name"])
-    return {"loras": loras}
+    return loras
+
+
+@router.get("/api/comfyui/loras", summary="List available LoRA files for image generation")
+async def list_comfyui_loras():
+    return {"loras": lora_entries()}
 
 
 @router.get("/api/comfyui/images", summary="List images saved via the filename option (generate/edit/style-transfer/batch)")

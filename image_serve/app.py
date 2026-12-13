@@ -14,6 +14,7 @@ from __future__ import annotations
 import asyncio
 import base64
 import logging
+import json
 import os
 import random
 import threading
@@ -73,7 +74,7 @@ async def models(task: str = "all"):
     for r in listing:
         lic, commercial = LICENSES.get(r["id"], ("", None))
         rows.append({**{k: r[k] for k in ("id", "label", "description", "available", "aliases", "default", "tasks",
-                                          "aspect_ratios", "text_in_image", "layout", "steps", "max_images")},
+                                          "aspect_ratios", "text_in_image", "layout", "steps", "max_images", "loras")},
                      "license": lic, "commercial_use": commercial})
     if config.moss_possible() and task in ("all", "generate"):
         for r in moss.catalog(lambda v: config.comfy_ready() and moss_installed(v), moss_unet)["data"]:
@@ -172,6 +173,8 @@ async def generations(req: comfy.ImageGenerationRequest, x_request_id: Optional[
     if jobs.JOBS.cancelled(rid):
         raise HTTPException(status_code=409, detail="Image generation cancelled")
     if (req.model or "").strip().lower() in moss.VARIANTS:
+        if req.loras:
+            raise HTTPException(status_code=400, detail=f"{req.model} takes no LoRAs")
         return await _moss_generate(req.model_dump(exclude_unset=True), rid)
     model = catalog.resolve(req.model)
     if model and "generate" not in model.tasks:
@@ -192,6 +195,7 @@ async def generations(req: comfy.ImageGenerationRequest, x_request_id: Optional[
         raise HTTPException(status_code=400, detail="layout needs a model that can place things (e.g. moss)")
     if req.medium is not None or req.brief is not None:
         raise HTTPException(status_code=400, detail="medium + brief need a model with layout (MOSS-Image)")
+    loras = _checked_loras(model or catalog.resolve(catalog.DEFAULT), req.loras)
     # Unknown names (OpenAI clients send e.g. dall-e-3) keep the default. A ComfyUI model's UNet only works with the
     # CLIP/VAE its workflow template bakes in -- the catalog pairs them.
     model_name = model.file if model else catalog.resolve(catalog.DEFAULT).file
@@ -206,9 +210,45 @@ async def generations(req: comfy.ImageGenerationRequest, x_request_id: Optional[
         seed = (req.seed + i) if req.seed is not None else random.randint(1, 10_000_000)
         comfy_req = comfy.ComfyUIGenerateRequest(
             prompt=req.prompt, negative_prompt="", model_name=model_name, aspect_ratio=aspect_ratio,
-            base_resolution=base_res, steps=req.steps, seed=seed)
+            base_resolution=base_res, steps=req.steps, seed=seed, loras=loras)
         data.append({"b64_json": await _run(comfy.comfyui_generate, comfy_req, rid)})
     return {"created": int(time.time()), "data": data}
+
+
+def _checked_loras(model, loras):
+    """A request's `loras` as [LoraSpec] (None when it sent none); 400 when the model or a LoRA doesn't fit."""
+    if loras is None:
+        return None
+    try:
+        return [comfy.LoraSpec(**x) for x in catalog.check_loras(model, loras, comfy.lora_entries())]
+    except catalog.CatalogError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+
+
+def _form_loras(raw: Optional[str]):
+    """`loras` of a multipart edit: JSON text of the same list generations take."""
+    if raw is None:
+        return None
+    try:
+        value = json.loads(raw)
+    except ValueError:
+        raise HTTPException(status_code=400, detail="loras: JSON, a list of {name, strength}")
+    if not isinstance(value, list):
+        raise HTTPException(status_code=400, detail="loras: JSON, a list of {name, strength}")
+    return value
+
+
+@app.get("/v1/images/loras")
+async def loras(model: Optional[str] = None):
+    """The LoRAs on this machine, each with the catalog models it was made for (`models`, by its sidecar's
+    base_model; [] = not known). `model` = only those made for it."""
+    rows = [{**e, "models": catalog.lora_models(e)} for e in comfy.lora_entries()]
+    if model is not None:
+        target = catalog.resolve(model)
+        if target is None:
+            raise HTTPException(status_code=400, detail=f"unknown image model {model!r}")
+        rows = [r for r in rows if target.id in r["models"]]
+    return {"object": "list", "data": rows}
 
 
 def _out_of_memory(e: HTTPException) -> bool:
@@ -249,7 +289,7 @@ async def edits(image: Optional[List[UploadFile]] = File(None),
                 prompt: Optional[str] = Form(None), model: Optional[str] = Form(None),
                 seed: Optional[int] = Form(None), task: str = Form("edit"), reference: Optional[UploadFile] = File(None),
                 aspect_ratio: Optional[str] = Form(None), scale: Optional[int] = Form(None),
-                x_request_id: Optional[str] = Header(None)):
+                loras: Optional[str] = Form(None), x_request_id: Optional[str] = Header(None)):
     """OpenAI's edits shape + the contract's `task`: edit (1-3 images: `image` repeated or `image[]`, in the prompt
     "picture 1..3"; `aspect_ratio` = output shape, else the first image's), style (`image` = content, `reference` =
     style), remove_background (no prompt; the image back as a PNG with alpha) or upscale (no prompt; `scale` 2 or 4,
@@ -272,6 +312,17 @@ async def edits(image: Optional[List[UploadFile]] = File(None),
         raise HTTPException(status_code=400, detail=f"aspect_ratio (edit only): {', '.join(comfy.EDIT_SIZES)}")
     image = images[0]
     rid = jobs.valid_request_id(x_request_id)
+    lora_list = _form_loras(loras)
+    if lora_list is not None and task in ("remove_background", "upscale"):
+        raise HTTPException(status_code=400, detail=f"{task} takes no LoRAs")
+    if lora_list is not None:
+        try:
+            target = catalog.for_task(model, task)
+        except catalog.CatalogError as e:
+            raise HTTPException(status_code=400, detail=str(e))
+        if target is None:
+            raise HTTPException(status_code=400, detail=f"unknown image model {model!r}")
+        lora_list = _checked_loras(target, lora_list)
     if task in ("remove_background", "upscale"):
         try:
             target = catalog.for_task(model, task)
@@ -301,13 +352,14 @@ async def edits(image: Optional[List[UploadFile]] = File(None),
         if reference is None:
             raise HTTPException(status_code=400, detail="style needs a second image: reference")
         kwargs = {"content_image_base64": content, "style_image_base64": base64.b64encode(await reference.read()).decode(),
-                  "prompt": prompt, "seed": seed}
+                  "prompt": prompt, "seed": seed, "loras": lora_list}
         if model:   # a catalog id (or an old file name) -> its checkpoint; 400 if it can't do the task
             kwargs["model_name"] = comfy._catalog_file(model, "style")
         b64 = await _run(comfy.comfyui_style_transfer, comfy.ComfyUIStyleTransferRequest(**kwargs), rid)
     else:
         kwargs = {"image_base64": content, "prompt": prompt, "seed": seed, "aspect_ratio": aspect_ratio,
-                  "extra_images_base64": [base64.b64encode(await i.read()).decode() for i in images[1:]]}
+                  "extra_images_base64": [base64.b64encode(await i.read()).decode() for i in images[1:]],
+                  "loras": lora_list}
         if model:
             kwargs["model_name"] = comfy._catalog_file(model, "edit")
             target = catalog.for_task(model, "edit")

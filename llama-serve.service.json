@@ -24,6 +24,7 @@
       "generate": "/v1/images/generations",
       "edit": "/v1/images/edits",
       "cancel": "/v1/images/cancel",
+      "loras": "/v1/images/loras",
       "comfyui_api": "/api/comfyui",
       "status": "/plugin/status",
       "release": "/plugin/release",

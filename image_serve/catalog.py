@@ -43,13 +43,19 @@ class ImageModel:
     tasks: Tuple[str, ...] = ("generate",)
     max_images: int = 0            # input images an edit takes (0 = none: text to image)
     needs: Tuple[str, ...] = ()    # when set: every file it needs, relative to the models root (else the checkpoint)
+    # base_model values (a LoRA's .json sidecar) of LoRAs made for it; non-empty = its workflow has a LoRA node, so
+    # `loras` work on /v1/images (check_loras)
+    lora_bases: Tuple[str, ...] = ()
 
+
+QWEN_EDIT_LORAS = ("qwen-image", "qwen-image-edit")   # stacked after the edit workflow's own Lightning LoRA
 
 CATALOG: Tuple[ImageModel, ...] = (
     ImageModel("z-image-turbo", "Z-Image Turbo", "comfyui", "z_image_turbo-Q6_K.gguf",
-               "Fast and photorealistic, the default (ComfyUI, ~9 s).", steps_default=8),
+               "Fast and photorealistic, the default (ComfyUI, ~9 s).", steps_default=8, lora_bases=("z-image-turbo",)),
     ImageModel("ernie-turbo", "ERNIE-Image Turbo", "comfyui", "ernie-image-turbo-Q6_K.gguf",
-               "Fast, a bit more illustrative (ComfyUI).", steps_default=4),
+               "Fast, a bit more illustrative (ComfyUI).", steps_default=4,
+               lora_bases=("ernie-image-turbo", "ernie-turbo")),
     # 40 steps: the official pipeline uses 40-50; at 20 (our old default) images came out washed out and
     # blotchy (user 2026-10-19, confirmed side by side on a fixed seed)
     ImageModel("qwen-image-2.1", "Qwen-Image 2.1", "comfyui", "qwen-image-2.1-Q4_K_M.gguf",
@@ -67,11 +73,11 @@ CATALOG: Tuple[ImageModel, ...] = (
     # language-app and Notes-App, now mean this one
     ImageModel("qwen-edit-2511", "Qwen-Image-Edit 2511 (Q2_K)", "comfyui", "qwen-image-edit-2511-Q2_K.gguf",
                "The default for editing and style transfer; keeps characters consistent over many images, takes two images (~50 s).",
-               tasks=("edit", "style"), steps_default=4, steps_max=20, max_images=5,
+               tasks=("edit", "style"), steps_default=4, steps_max=20, max_images=5, lora_bases=QWEN_EDIT_LORAS,
                aliases=("qwen-edit", "qwen-edit-q4", "qwen_image_edit-q2_k.gguf", "qwen_image_edit-q4_k_s.gguf")),
     ImageModel("qwen-edit-2511-q3", "Qwen-Image-Edit 2511 (Q3_K_S)", "comfyui", "qwen-image-edit-2511-Q3_K_S.gguf",
                "Fastest (~40 s), but followed instructions less well in tests.", tasks=("edit", "style"),
-               steps_default=4, steps_max=20, max_images=5),
+               steps_default=4, steps_max=20, max_images=5, lora_bases=QWEN_EDIT_LORAS),
     # FLUX.2 [klein] 4B distilled (BFL, Apache-2.0; unsloth's GGUF Q8_0): edits with up to 4 reference images (and, since
     # 2026-12-03, pictures from text: the same graph without references),
     # 4 steps (2026-10-26, owner via Novel-App -- a second edit model to compare with 2511; comfy.build_klein_edit_workflow)
@@ -150,7 +156,46 @@ def listing_row(m: ImageModel, models_root: Optional[str] = None) -> dict:
             # settings before the catalog) -- the bare filename, never a path
             "aliases": [*m.aliases, os.path.basename(m.file)],
             "steps": {"default": m.steps_default, "adjustable": m.steps_adjustable, "max": m.steps_max},
-            "tasks": list(m.tasks), "max_images": m.max_images}
+            "tasks": list(m.tasks), "max_images": m.max_images, "loras": bool(m.lora_bases)}
+
+
+MAX_LORAS = 4
+LORA_STRENGTH = (-2.0, 2.0)
+
+
+def lora_models(entry: dict) -> List[str]:
+    """The catalog ids a listed LoRA was made for (by its sidecar's base_model; none known = [])."""
+    base = entry.get("base_model")
+    return [m.id for m in CATALOG if base and base in m.lora_bases]
+
+
+def check_loras(model: ImageModel, loras, listed: List[dict]) -> List[dict]:
+    """`loras` of a /v1/images request for `model`, checked against the LoRA listing (exact names only -- nothing
+    else ever reaches ComfyUI's lora_name). Returns [{name, strength}]; CatalogError says what's wrong."""
+    if not isinstance(loras, list):
+        raise CatalogError("loras: a list of {name, strength}")
+    if not model.lora_bases:
+        raise CatalogError(f"{model.label} takes no LoRAs; models that do: "
+                           + ", ".join(m.id for m in CATALOG if m.lora_bases))
+    if len(loras) > MAX_LORAS:
+        raise CatalogError(f"at most {MAX_LORAS} LoRAs")
+    by_name = {e["name"]: e for e in listed}
+    out = []
+    for item in loras:
+        if not isinstance(item, dict) or not isinstance(item.get("name"), str):
+            raise CatalogError("each LoRA needs a name (see GET /v1/images/loras)")
+        entry = by_name.get(item["name"])
+        if entry is None:
+            raise CatalogError(f"unknown LoRA {item['name']!r} (see GET /v1/images/loras)")
+        base = entry.get("base_model")
+        if base and base not in model.lora_bases:
+            raise CatalogError(f"{item['name']} was made for {base}, not {model.label}")
+        strength = item.get("strength", 1.0)
+        if isinstance(strength, bool) or not isinstance(strength, (int, float)) \
+                or not LORA_STRENGTH[0] <= strength <= LORA_STRENGTH[1]:
+            raise CatalogError(f"LoRA strength: a number from {LORA_STRENGTH[0]:g} to {LORA_STRENGTH[1]:g}")
+        out.append({"name": item["name"], "strength": float(strength)})
+    return out
 
 
 def check_steps(model: Optional[ImageModel], steps: Optional[int]) -> None:
